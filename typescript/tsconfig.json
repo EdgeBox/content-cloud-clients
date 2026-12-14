@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "rootDirs": ["client", "test/stubs"]
+  },
+  "include": ["client/content-cloud-graphql-client.ts", "client/content-cloud-system-rest-client.ts", "test/**/*.ts"]
+}
