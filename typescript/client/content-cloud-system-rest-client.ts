@@ -2,6 +2,65 @@
 /* eslint-disable @typescript-eslint/no-unused-expressions */
 
 /**
+ * Thrown when a REST request answers with a non-2xx status.
+ * When the body has Contentful's error shape, `id`, `details` and `requestId` are taken from it.
+ */
+export class ContentCloudRestError extends Error {
+  /**
+   * The HTTP status of the response.
+   */
+  readonly status: number;
+  /**
+   * The error ID of the body (`sys.id`, for example `NotFound`), when the body has Contentful's error shape.
+   */
+  readonly id?: string;
+  /**
+   * The details of the body, when present.
+   */
+  readonly details?: unknown;
+  /**
+   * The request ID of the body, when present.
+   */
+  readonly requestId?: string;
+  /**
+   * The parsed response body when it is JSON, the raw text otherwise.
+   */
+  readonly body: unknown;
+
+  constructor(status: number, body: unknown) {
+    const parsed = body !== null && typeof body === "object" ? (body as Record<string, any>) : undefined;
+    super(
+      typeof parsed?.message === "string" && parsed.message !== ""
+        ? parsed.message
+        : typeof body === "string" && body !== ""
+          ? body
+          : `Request failed with status ${status}.`,
+    );
+    Object.setPrototypeOf(this, new.target.prototype);
+    this.name = "ContentCloudRestError";
+    this.status = status;
+    this.id = typeof parsed?.sys?.id === "string" ? parsed.sys.id : undefined;
+    this.details = parsed?.details;
+    this.requestId = typeof parsed?.requestId === "string" ? parsed.requestId : undefined;
+    this.body = body;
+  }
+
+  /**
+   * Reads the body of a failed response and creates the error for it.
+   */
+  static async fromResponse(response: Response): Promise<ContentCloudRestError> {
+    const text = await response.text();
+    let body: unknown = text;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // Not JSON: the raw text stays the body.
+    }
+    return new ContentCloudRestError(response.status, body);
+  }
+}
+
+/**
  * SystemMetadata is used to define the system metadata for all entries.
  * Properties that only apply to specific entry types are defined as optional.
  *
@@ -575,7 +634,7 @@ export class ContentCloudSystemRestClient {
     });
 
     if (!response.ok) {
-      throw new Error(await response.text());
+      throw await ContentCloudRestError.fromResponse(response);
     }
 
     const responseBody = await response.json();
@@ -615,7 +674,7 @@ export class ContentCloudSystemRestClient {
     });
 
     if (!response.ok) {
-      throw new Error(await response.text());
+      throw await ContentCloudRestError.fromResponse(response);
     }
 
     const responseBody = await response.json();
