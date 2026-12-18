@@ -1,0 +1,55 @@
+# Content Cloud TypeScript clients
+
+## Error handling
+
+The clients follow Contentful's error behaviour. Failures are thrown as typed errors you can catch and inspect.
+
+### GraphQL client
+
+`createContentCloudGraphQLClient` throws a `ContentCloudGraphQLError` when
+
+- the response has a non-2xx status, or
+- the response has a non-empty `errors` array, even when it also carries partial `data`.
+
+The error carries `status`, `errors`, the partial `data` when present, `body` (the parsed JSON, or the raw text when the body is not JSON), and, from the first error, the Contentful `code`, `requestId` and `details`. Its `message` is the message of the first error.
+
+```ts
+import { ContentCloudGraphQLError, createContentCloudGraphQLClient } from "./client/content-cloud-graphql-client";
+
+const client = createContentCloudGraphQLClient({ baseUrl, accessToken });
+
+try {
+  await client.page({ title: 1 }, { slug: "home" });
+} catch (error) {
+  if (error instanceof ContentCloudGraphQLError && error.code === "RESOURCES_EXHAUSTED") {
+    console.warn(error.requestId, error.details, error.data);
+  }
+}
+```
+
+#### Error policy
+
+The option `errorPolicy` takes `none` (the default) or `all`, on the client and on each request (the last argument of every query and mutation method). Under `all`, a 2xx response with errors returns `{ data, errors }` instead of throwing; `data` is `null` when the response has none. A non-2xx status throws under both policies.
+
+```ts
+const result = await client.page({ title: 1 }, { slug: "home" }, { errorPolicy: "all" });
+if (result.errors) {
+  // handle the errors; result.data holds what the server could resolve
+}
+```
+
+> **Changed behaviour.** Earlier versions returned the partial `data` of a 200 response that also had `errors` and wrote the errors to the console. Callers that relied on this now receive a `ContentCloudGraphQLError`; pass `errorPolicy: "all"` to read the partial data together with the errors.
+
+### REST client
+
+`ContentCloudSystemRestClient` throws a `ContentCloudRestError` for a non-2xx status. It carries `status`, `body` (the parsed JSON, or the raw text), and, when the body has Contentful's error shape (`{ sys: { type: "Error", id }, message, details, requestId }`), `id` (`sys.id`, for example `NotFound`), `details` and `requestId`. Its `message` is the server's message, or the raw text when the body is not JSON.
+
+## Development
+
+```sh
+npm install
+npm run typecheck
+npm test
+```
+
+The tests stub the generated GraphQL schema module and `fetch`; they need no server.

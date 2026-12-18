@@ -28,6 +28,11 @@ interface CollectionResponse<Type> {
 type GraphQLParams = Record<string, any>;
 
 /**
+ * The return type of a request: the data itself under the error policy `none`, `{ data, errors }` under `all`.
+ */
+export type GraphQLResponseFor<Policy extends GraphQLErrorPolicy, Data> = Policy extends "all" ? GraphQLResult<Data> : Data;
+
+/**
  * Options for configuring the GraphQL client.
  */
 export interface GraphQLClientOptions {
@@ -52,6 +57,116 @@ export interface GraphQLClientOptions {
    * If not provided, the native fetch will be used.
    */
   fetch?: typeof fetch;
+  /**
+   * How errors in a GraphQL response are handled.
+   *
+   * - `none` (default): a response with a non-empty `errors` array throws a {@link ContentCloudGraphQLError}, even when it carries partial data.
+   * - `all`: a 2xx response returns `{ data, errors }` instead of throwing, so partial data and errors can be read together.
+   *
+   * A non-2xx response always throws. Can be overridden per request.
+   */
+  errorPolicy?: GraphQLErrorPolicy;
+}
+
+/**
+ * The error policy of the GraphQL client, named like the option of the common GraphQL clients.
+ */
+export type GraphQLErrorPolicy = "none" | "all";
+
+/**
+ * Options for a single GraphQL request.
+ */
+export interface GraphQLRequestOptions<Policy extends GraphQLErrorPolicy = GraphQLErrorPolicy> {
+  /**
+   * Overrides the error policy of the client for this request.
+   */
+  errorPolicy?: Policy;
+}
+
+/**
+ * A single entry of the `errors` array of a GraphQL response.
+ * Content Cloud follows Contentful: the error code, request ID and details are found under `extensions.contentful`.
+ */
+export interface GraphQLResponseError {
+  message: string;
+  path?: Array<string | number>;
+  locations?: Array<{ line: number; column: number }>;
+  extensions?: {
+    code?: string;
+    contentful?: {
+      code?: string;
+      requestId?: string;
+      details?: unknown;
+    };
+    [key: string]: unknown;
+  };
+}
+
+/**
+ * The result of a request under the error policy `all`.
+ *
+ * @template Data The type of the data. It is `null` when the response carries no data for the request.
+ */
+export interface GraphQLResult<Data> {
+  data: Data | null;
+  errors?: GraphQLResponseError[];
+}
+
+/**
+ * Thrown when a GraphQL request fails: a non-2xx status, or a 2xx response with errors under the error policy `none`.
+ */
+export class ContentCloudGraphQLError extends Error {
+  /**
+   * The HTTP status of the response.
+   */
+  readonly status: number;
+  /**
+   * The `errors` array of the response. Empty when the body has none.
+   */
+  readonly errors: GraphQLResponseError[];
+  /**
+   * The partial `data` of the response, when present.
+   */
+  readonly data?: Record<string, any> | null;
+  /**
+   * The Contentful error code of the first error, falling back to its `extensions.code`.
+   */
+  readonly code?: string;
+  /**
+   * The request ID of the first error.
+   */
+  readonly requestId?: string;
+  /**
+   * The details of the first error.
+   */
+  readonly details?: unknown;
+  /**
+   * The parsed response body when it is JSON, the raw text otherwise.
+   */
+  readonly body: unknown;
+
+  constructor(status: number, body: unknown, message?: string) {
+    const parsed = body !== null && typeof body === "object" ? (body as Record<string, any>) : undefined;
+    const errors: GraphQLResponseError[] = Array.isArray(parsed?.errors) ? parsed.errors : [];
+    const first = errors[0];
+    const contentful = first?.extensions?.contentful;
+
+    super(
+      message ??
+        first?.message ??
+        (typeof parsed?.message === "string" ? parsed.message : undefined) ??
+        (typeof body === "string" && body !== "" ? body : `GraphQL request failed with status ${status}.`),
+    );
+    Object.setPrototypeOf(this, new.target.prototype);
+    this.name = "ContentCloudGraphQLError";
+    this.status = status;
+    this.errors = errors;
+    this.data = parsed && "data" in parsed ? parsed.data : undefined;
+    this.code = contentful?.code ?? first?.extensions?.code;
+    this.requestId = contentful?.requestId;
+    this.details = contentful?.details;
+    this.body = body;
+  }
 }
 
 export type GraphQLSelect<Type extends object> = {
@@ -122,9 +237,29 @@ class ContentCloudGraphQLClient {
    */
   async query<ResponseData extends Record<string, any>>(
     query: string,
+    variables?: Record<string, any>,
+    queryName?: string,
+    requestOptions?: GraphQLRequestOptions<"none">,
+  ): Promise<ResponseData>;
+  async query<ResponseData extends Record<string, any>>(
+    query: string,
+    variables: Record<string, any> | undefined,
+    queryName: string | undefined,
+    requestOptions: GraphQLRequestOptions<"all">,
+  ): Promise<GraphQLResult<ResponseData>>;
+  async query<ResponseData extends Record<string, any>>(
+    query: string,
+    variables?: Record<string, any>,
+    queryName?: string,
+    requestOptions?: GraphQLRequestOptions,
+  ): Promise<ResponseData | GraphQLResult<ResponseData>>;
+  async query<ResponseData extends Record<string, any>>(
+    query: string,
     variables: Record<string, any> = {},
     queryName?: string,
-  ): Promise<ResponseData> {
+    requestOptions?: GraphQLRequestOptions,
+  ): Promise<ResponseData | GraphQLResult<ResponseData>> {
+    const errorPolicy = requestOptions?.errorPolicy ?? this.options.errorPolicy ?? "none";
     let url = `${this.options.baseUrl}/graphql`;
     if (variables.userDataTypes) {
       // If userDataTypes are provided, append them to the URL as a query parameter
@@ -151,37 +286,60 @@ class ContentCloudGraphQLClient {
       }),
     });
 
-    if (!response.ok) {
-      throw new Error(await response.text());
+    const text = await response.text();
+    let body: unknown = text;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // Not JSON: the raw text stays the body.
     }
 
-    const result = await response.json();
+    if (!response.ok) {
+      throw new ContentCloudGraphQLError(response.status, body);
+    }
 
-    if (result.errors) {
-      console.error("GraphQL Errors:", result.errors);
+    if (body === null || typeof body !== "object") {
+      throw new ContentCloudGraphQLError(response.status, body, "GraphQL response is not a JSON object.");
+    }
 
-      if (!result.data) {
-        throw new Error(result.errors[0].message);
+    const result = body as { data?: Record<string, any> | null; errors?: GraphQLResponseError[] };
+    const hasErrors = Array.isArray(result.errors) && result.errors.length > 0;
+
+    if (errorPolicy === "all") {
+      const data = result.data ? (queryName ? (result.data[queryName] ?? null) : result.data) : null;
+      if (!hasErrors && data === null) {
+        throw new ContentCloudGraphQLError(
+          response.status,
+          body,
+          queryName
+            ? `GraphQL response does not contain data for query "${queryName}".`
+            : "GraphQL response does not contain data.",
+        );
       }
+      return { data, ...(hasErrors ? { errors: result.errors } : {}) } as GraphQLResult<ResponseData>;
+    }
+
+    if (hasErrors) {
+      throw new ContentCloudGraphQLError(response.status, body);
     }
 
     if (!result.data) {
-      console.error("GraphQL Response without data:", result);
-
-      throw new Error("GraphQL response does not contain data.");
+      throw new ContentCloudGraphQLError(response.status, body, "GraphQL response does not contain data.");
     }
 
     if (queryName) {
       if (!result.data[queryName]) {
-        console.error(`GraphQL Response does not contain data for query "${queryName}":`, result.data);
-
-        throw new Error(`GraphQL response does not contain data for query "${queryName}".`);
+        throw new ContentCloudGraphQLError(
+          response.status,
+          body,
+          `GraphQL response does not contain data for query "${queryName}".`,
+        );
       }
 
-      return result.data[queryName];
+      return result.data[queryName] as ResponseData;
     }
 
-    return result.data;
+    return result.data as ResponseData;
   }
 
   /**
@@ -193,13 +351,19 @@ class ContentCloudGraphQLClient {
    * @param {keyof ContentTypes} contentType The content type to fetch the collection for.
    * @param {GraphQLSelect<ResponseData>} select The fields to select from the collection.
    * @param {GraphQLParams} [params] Optional parameters for the query, such as locale, skip, limit, where, search, and order.
+   * @param {GraphQLRequestOptions} [requestOptions] Options for this request, such as the error policy.
    * @return {Promise<ResponseData>} A promise that resolves to the collection response data.
    */
-  collection<ResponseData extends CollectionResponse<Record<string, any>>, Select extends GraphQLSelect<ResponseData>>(
+  collection<
+    ResponseData extends CollectionResponse<Record<string, any>>,
+    Select extends GraphQLSelect<ResponseData>,
+    Policy extends GraphQLErrorPolicy = "none",
+  >(
     contentType: keyof ContentTypes,
     select: Select,
     params?: GraphQLParams,
-  ): Promise<GraphQLSelected<ResponseData, Select>> {
+    requestOptions?: GraphQLRequestOptions<Policy>,
+  ): Promise<GraphQLResponseFor<Policy, GraphQLSelected<ResponseData, Select>>> {
     const queryName = contentType.charAt(0).toLowerCase() + contentType.slice(1) + "Collection";
     return this.query<GraphQLSelected<ResponseData, Select>>(
       `
@@ -211,7 +375,8 @@ ${getSelectedFields(select)}
 `,
       params,
       queryName,
-    );
+      requestOptions,
+    ) as Promise<GraphQLResponseFor<Policy, GraphQLSelected<ResponseData, Select>>>;
   }
 
   /**
@@ -224,13 +389,15 @@ ${getSelectedFields(select)}
    * @param {GraphQLSelect<ResponseData>} select The fields to select from the entry.
    * @param {GraphQLParams} [params] Optional parameters for the query, such as locale, id, revisionId, uuid, customId, and slug.
    *   Must include at least one filter parameter to identify the entry.
+   * @param {GraphQLRequestOptions} [requestOptions] Options for this request, such as the error policy.
    * @return {Promise<ResponseData>} A promise that resolves to the entry response data.
    */
-  entry<ResponseData extends Record<string, any>, Select extends GraphQLSelect<ResponseData>>(
+  entry<ResponseData extends Record<string, any>, Select extends GraphQLSelect<ResponseData>, Policy extends GraphQLErrorPolicy = "none">(
     contentType: keyof ContentTypes,
     select: Select,
     params?: GraphQLParams,
-  ): Promise<GraphQLSelected<ResponseData, Select>> {
+    requestOptions?: GraphQLRequestOptions<Policy>,
+  ): Promise<GraphQLResponseFor<Policy, GraphQLSelected<ResponseData, Select>>> {
     const queryName = contentType.charAt(0).toLowerCase() + contentType.slice(1);
     return this.query<GraphQLSelected<ResponseData, Select>>(
       `
@@ -242,7 +409,8 @@ ${getSelectedFields(select)}
 `,
       params,
       queryName,
-    );
+      requestOptions,
+    ) as Promise<GraphQLResponseFor<Policy, GraphQLSelected<ResponseData, Select>>>;
   }
 
   /**
@@ -254,11 +422,13 @@ ${getSelectedFields(select)}
    * @param {ContentType} contentType The content type to set the user data for.
    * @param {GraphQLSelect<ContentUserDataTypes[ContentType]["Entry"]>} select The fields to select from the user data entry.
    * @param {Object} variables The variables for the mutation, including contentId and input for the mutation.
+   * @param {GraphQLRequestOptions} [requestOptions] Options for this request, such as the error policy.
    * @return {Promise<CollectionResponse<ContentUserDataTypes[ContentType]["Entry"]>>} A promise that resolves to the updated user data entry.
    */
   setContentUserData<
     ContentType extends keyof ContentUserDataTypes,
     Select extends GraphQLSelect<ContentUserDataTypes[ContentType]["Entry"]>,
+    Policy extends GraphQLErrorPolicy = "none",
   >(
     contentType: ContentType,
     select: Select,
@@ -266,7 +436,8 @@ ${getSelectedFields(select)}
       contentId: string;
       input: ContentUserDataTypes[ContentType]["Update"];
     },
-  ): Promise<GraphQLSelected<ContentUserDataTypes[ContentType]["Entry"], Select>> {
+    requestOptions?: GraphQLRequestOptions<Policy>,
+  ): Promise<GraphQLResponseFor<Policy, GraphQLSelected<ContentUserDataTypes[ContentType]["Entry"], Select>>> {
     return this.query<GraphQLSelected<ContentUserDataTypes[ContentType]["Entry"], Select>>(
       `
 mutation Set${contentType}($contentId: String!, $input: Set${contentType}Input!) {
@@ -277,7 +448,8 @@ ${getSelectedFields(select)}
 `,
       { ...variables, userDataTypes: [contentType] },
       `set${contentType}`,
-    );
+      requestOptions,
+    ) as Promise<GraphQLResponseFor<Policy, GraphQLSelected<ContentUserDataTypes[ContentType]["Entry"], Select>>>;
   }
 }
 
@@ -301,27 +473,40 @@ type CollectionParams<K extends keyof ContentTypes> = {
   order?: ContentTypes[K]["Order"][];
 };
 
-type QueryMethods<ContentType extends keyof ContentTypes> = {
-  [K in Uncapitalize<ContentType>]: <Select extends GraphQLSelect<ContentTypes[ContentType]["Entry"]>>(
+type QueryMethods<ContentType extends keyof ContentTypes, DefaultPolicy extends GraphQLErrorPolicy> = {
+  [K in Uncapitalize<ContentType>]: <
+    Select extends GraphQLSelect<ContentTypes[ContentType]["Entry"]>,
+    Policy extends GraphQLErrorPolicy = DefaultPolicy,
+  >(
     select: Select,
     params: EntryParams<ContentType>,
-  ) => Promise<GraphQLSelected<ContentTypes[ContentType]["Entry"], Select>>;
+    requestOptions?: GraphQLRequestOptions<Policy>,
+  ) => Promise<GraphQLResponseFor<Policy, GraphQLSelected<ContentTypes[ContentType]["Entry"], Select>>>;
 } & {
-  [K in `${Uncapitalize<ContentType>}Collection`]: <Select extends GraphQLSelect<CollectionResponse<ContentTypes[ContentType]["Entry"]>>>(
+  [K in `${Uncapitalize<ContentType>}Collection`]: <
+    Select extends GraphQLSelect<CollectionResponse<ContentTypes[ContentType]["Entry"]>>,
+    Policy extends GraphQLErrorPolicy = DefaultPolicy,
+  >(
     select: Select,
     params?: CollectionParams<ContentType>,
-  ) => Promise<GraphQLSelected<CollectionResponse<ContentTypes[ContentType]["Entry"]>, Select>>;
+    requestOptions?: GraphQLRequestOptions<Policy>,
+  ) => Promise<GraphQLResponseFor<Policy, GraphQLSelected<CollectionResponse<ContentTypes[ContentType]["Entry"]>, Select>>>;
 };
 
-type MutationMethods<ContentType extends keyof ContentUserDataTypes> = {
-  [K in `set${ContentType}`]: <Select extends GraphQLSelect<ContentUserDataTypes[ContentType]["Entry"]>>(
+type MutationMethods<ContentType extends keyof ContentUserDataTypes, DefaultPolicy extends GraphQLErrorPolicy> = {
+  [K in `set${ContentType}`]: <
+    Select extends GraphQLSelect<ContentUserDataTypes[ContentType]["Entry"]>,
+    Policy extends GraphQLErrorPolicy = DefaultPolicy,
+  >(
     contentId: string,
     input: ContentUserDataTypes[ContentType]["Update"],
     select: Select,
-  ) => Promise<GraphQLSelected<ContentUserDataTypes[ContentType]["Entry"], Select>>;
+    requestOptions?: GraphQLRequestOptions<Policy>,
+  ) => Promise<GraphQLResponseFor<Policy, GraphQLSelected<ContentUserDataTypes[ContentType]["Entry"], Select>>>;
 };
 
-type TypedClient = QueryMethods<keyof ContentTypes> & MutationMethods<keyof ContentUserDataTypes>;
+type TypedClient<DefaultPolicy extends GraphQLErrorPolicy> = QueryMethods<keyof ContentTypes, DefaultPolicy> &
+  MutationMethods<keyof ContentUserDataTypes, DefaultPolicy>;
 
 /**
  * Creates a GraphQL client for the Content Cloud that can be used to fetch entries and collections.
@@ -329,7 +514,9 @@ type TypedClient = QueryMethods<keyof ContentTypes> & MutationMethods<keyof Cont
  *
  * @param {GraphQLClientOptions} options The options to configure the client.
  */
-export function createContentCloudGraphQLClient(options: GraphQLClientOptions): ContentCloudGraphQLClient & TypedClient {
+export function createContentCloudGraphQLClient<DefaultPolicy extends GraphQLErrorPolicy = "none">(
+  options: GraphQLClientOptions & { errorPolicy?: DefaultPolicy },
+): ContentCloudGraphQLClient & TypedClient<DefaultPolicy> {
   const client = new ContentCloudGraphQLClient(options);
 
   return new Proxy(client, {
@@ -338,29 +525,34 @@ export function createContentCloudGraphQLClient(options: GraphQLClientOptions): 
       type = type.charAt(0).toUpperCase() + type.slice(1);
 
       if (INDEPENDENT_ENTRY_TYPES.includes(type as any)) {
-        return (select: any, params: GraphQLParams) => {
-          return target.entry(type as keyof ContentTypes, select, params);
+        return (select: any, params: GraphQLParams, requestOptions?: GraphQLRequestOptions) => {
+          return target.entry(type as keyof ContentTypes, select, params, requestOptions);
         };
       } else if (type.endsWith("Collection")) {
         type = type.slice(0, -"Collection".length);
         if (INDEPENDENT_ENTRY_TYPES.includes(type as any)) {
-          return (select: any, params?: GraphQLParams) => {
-            return target.collection(type as keyof ContentTypes, select, params);
+          return (select: any, params?: GraphQLParams, requestOptions?: GraphQLRequestOptions) => {
+            return target.collection(type as keyof ContentTypes, select, params, requestOptions);
           };
         }
       } else if (type.startsWith("Set")) {
         type = type.slice("Set".length);
         if (CONTENT_USER_DATA_ENTRY_TYPES.includes(type as any)) {
-          return (contentId: string, input: Record<string, any>, select: any) => {
-            return target.setContentUserData(type as keyof ContentUserDataTypes, select, {
-              contentId,
-              input,
-            });
+          return (contentId: string, input: Record<string, any>, select: any, requestOptions?: GraphQLRequestOptions) => {
+            return target.setContentUserData(
+              type as keyof ContentUserDataTypes,
+              select,
+              {
+                contentId,
+                input: input as any,
+              },
+              requestOptions,
+            );
           };
         }
       }
 
       return Reflect.get(target, prop, receiver);
     },
-  }) as ContentCloudGraphQLClient & TypedClient;
+  }) as ContentCloudGraphQLClient & TypedClient<DefaultPolicy>;
 }
