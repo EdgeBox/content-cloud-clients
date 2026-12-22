@@ -6,7 +6,9 @@
     "test": "node --require ./test/setup.js --require ts-node/register/transpile-only --test \"test/**/*.test.ts\""
   },
   "devDependencies": {
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.0.0",
+    "jsonwebtoken": "^9.0.3",
     "ts-node": "^10.9.2",
     "typescript": "^5.6.0"
   }

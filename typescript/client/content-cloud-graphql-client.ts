@@ -48,7 +48,7 @@ export interface GraphQLClientOptions {
    */
   baseUrl: string;
   /**
-   * The compatibility date every request names, `YYYY-MM-DD`. Defaults to the date the client was generated with
+   * The compatibility date every request names, `YYYY-MM-DD`; any other format throws. Defaults to the date the client was generated with
    * ({@link CONTENT_CLOUD_COMPATIBILITY_DATE}).
    */
   compatibilityDate?: string;
@@ -239,7 +239,11 @@ class ContentCloudGraphQLClient {
    *
    * @param {GraphQLClientOptions} options The options to configure the client.
    */
-  constructor(private readonly options: GraphQLClientOptions) {}
+  constructor(private readonly options: GraphQLClientOptions) {
+    if (options.compatibilityDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(options.compatibilityDate)) {
+      throw new Error(`compatibilityDate must be a date as YYYY-MM-DD, got "${options.compatibilityDate}".`);
+    }
+  }
 
   /**
    * Execute a GraphQL query or mutation.

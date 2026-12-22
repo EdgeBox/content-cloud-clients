@@ -571,7 +571,7 @@ export class ContentCloudSystemRestClient {
    *
    * @param {object} options
    * @param {string} options.baseUrl The host of the space's environment, without a version or a trailing slash. Requests go to `<baseUrl>/<compatibility date>/rest`.
-   * @param {string} [options.compatibilityDate] The compatibility date every request names, `YYYY-MM-DD`. Defaults to the date the client was generated with.
+   * @param {string} [options.compatibilityDate] The compatibility date every request names, `YYYY-MM-DD`; any other format throws. Defaults to the date the client was generated with.
    * @param {string} [options.accessToken] The access token to use for authentication. This is optional and will use the public environment permissions if not provided.
    * @param {string} [options.spaceId] The space ID to use for the requests. This is optional and only required when using the cacheId helper.
    * @param {string} [options.environmentId] The environment ID to use for the requests. This is optional and only required when using the cacheId helper.
@@ -586,7 +586,11 @@ export class ContentCloudSystemRestClient {
       environmentId?: string;
       fetch?: typeof fetch;
     },
-  ) {}
+  ) {
+    if (options.compatibilityDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(options.compatibilityDate)) {
+      throw new Error(`compatibilityDate must be a date as YYYY-MM-DD, got "${options.compatibilityDate}".`);
+    }
+  }
 
   /**
    * The URL the paths of the requests are appended to: `<baseUrl>/<compatibility date>/rest`.

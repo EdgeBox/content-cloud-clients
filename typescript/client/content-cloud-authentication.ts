@@ -47,7 +47,8 @@ export enum ContentCloudService {
 export interface ContentCloudJwtPayload {
   // This will be used for the audience property. You can make it specific to
   // include the space + environment or keep it broader if you want to reuse
-  // a token across different domains.
+  // a token across different domains. Defaults to the environment variable
+  // CC_SATELLITE_BASE_URL.
   baseUrl?: string;
 
   services: ContentCloudService[];
@@ -79,7 +80,7 @@ export function generateAccessToken(payload: ContentCloudJwtPayload, ttlInSecond
     throw new Error(`client secret uses an unsupported format.`);
   }
 
-  const baseUrl = payload.baseUrl ?? process.env.CC_SATELLITE_BASE_URL ?? process.env.CC_BASE_URL;
+  const baseUrl = payload.baseUrl ?? process.env.CC_SATELLITE_BASE_URL;
   if (!baseUrl) {
     throw new Error(`baseUrl is missing.`);
   }

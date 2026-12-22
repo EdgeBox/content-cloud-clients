@@ -20,7 +20,11 @@ async function requestedUrls(compatibilityDate?: string) {
   const rest = recordingFetch({ ok: true });
   await new ContentCloudSystemRestClient({ baseUrl: BASE_URL, compatibilityDate, fetch: rest.fetchImpl } as any).get("/entries");
   const graphql = recordingFetch({ data: { result: {} } });
-  await createContentCloudGraphQLClient({ baseUrl: BASE_URL, compatibilityDate, fetch: graphql.fetchImpl }).query("{ result }", {}, "result");
+  await createContentCloudGraphQLClient({ baseUrl: BASE_URL, compatibilityDate, fetch: graphql.fetchImpl }).query(
+    "{ result }",
+    {},
+    "result",
+  );
   return [...rest.urls, ...graphql.urls];
 }
 
@@ -31,5 +35,22 @@ describe("compatibility date", () => {
 
   it("sends the compatibilityDate option in place of the date of the schema file", async () => {
     assert.deepEqual(await requestedUrls("2026-03-04"), [`${BASE_URL}/2026-03-04/rest/entries`, `${BASE_URL}/2026-03-04/graphql`]);
+  });
+
+  for (const given of ["", "../x", "2026-6-1", "latest", "2026-03-04/x", "20260304"]) {
+    it(`refuses the compatibilityDate option "${given}", which is no date as YYYY-MM-DD`, () => {
+      assert.throws(
+        () => new ContentCloudSystemRestClient({ baseUrl: BASE_URL, compatibilityDate: given }),
+        /compatibilityDate must be a date as YYYY-MM-DD/,
+      );
+      assert.throws(
+        () => createContentCloudGraphQLClient({ baseUrl: BASE_URL, compatibilityDate: given }),
+        /compatibilityDate must be a date as YYYY-MM-DD/,
+      );
+    });
+  }
+
+  it("sends a date after today as given, which the server answers as of its own date", async () => {
+    assert.deepEqual(await requestedUrls("2099-01-01"), [`${BASE_URL}/2099-01-01/rest/entries`, `${BASE_URL}/2099-01-01/graphql`]);
   });
 });

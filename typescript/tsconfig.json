@@ -11,5 +11,5 @@
     "esModuleInterop": true,
     "rootDirs": ["client", "test/stubs"]
   },
-  "include": ["client/content-cloud-graphql-client.ts", "client/content-cloud-system-rest-client.ts", "test/**/*.ts"]
+  "include": ["client/content-cloud-graphql-client.ts", "client/content-cloud-system-rest-client.ts", "client/content-cloud-rest-client.ts", "client/content-cloud-authentication.ts", "test/**/*.ts"]
 }
