@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/no-unused-expressions */
+import { CONTENT_CLOUD_COMPATIBILITY_DATE } from "./content-cloud-compatibility-date";
 
 /**
  * Thrown when a REST request answers with a non-2xx status.
@@ -282,8 +283,8 @@ export interface ContentTypeEntry extends Entry<"ContentType"> {
 /**
  * ContentEntry is used to define a content entry in the system.
  */
-export interface ContentEntry extends Entry<"Content"> {
-  sys: EntrySystemMetadata<"Content"> & {
+export interface ContentEntry extends Entry<"Entry"> {
+  sys: EntrySystemMetadata<"Entry"> & {
     contentType: EntryLink<"ContentType">;
   };
 
@@ -569,7 +570,8 @@ export class ContentCloudSystemRestClient {
    * Create a new instance of the ContentCloudRestClient.
    *
    * @param {object} options
-   * @param {string} options.baseUrl The base URL of the Content Cloud API. This is different per region of hosting.
+   * @param {string} options.baseUrl The host of the space's environment, without a version or a trailing slash. Requests go to `<baseUrl>/<compatibility date>/rest`.
+   * @param {string} [options.compatibilityDate] The compatibility date every request names, `YYYY-MM-DD`. Defaults to the date the client was generated with.
    * @param {string} [options.accessToken] The access token to use for authentication. This is optional and will use the public environment permissions if not provided.
    * @param {string} [options.spaceId] The space ID to use for the requests. This is optional and only required when using the cacheId helper.
    * @param {string} [options.environmentId] The environment ID to use for the requests. This is optional and only required when using the cacheId helper.
@@ -578,12 +580,20 @@ export class ContentCloudSystemRestClient {
   constructor(
     private readonly options: {
       baseUrl: string;
+      compatibilityDate?: string;
       accessToken?: string;
       spaceId?: string;
       environmentId?: string;
       fetch?: typeof fetch;
     },
   ) {}
+
+  /**
+   * The URL the paths of the requests are appended to: `<baseUrl>/<compatibility date>/rest`.
+   */
+  get apiUrl(): string {
+    return `${this.options.baseUrl}/${this.options.compatibilityDate ?? CONTENT_CLOUD_COMPATIBILITY_DATE}/rest`;
+  }
 
   /**
    * The fetch function to use for making requests.
@@ -622,7 +632,7 @@ export class ContentCloudSystemRestClient {
   async get<ResponseBodyType extends object>(path: string, query?: string): Promise<ResponseBodyType> {
     //console.debug(path, query)
 
-    const response = await this.fetch(`${this.options.baseUrl}${path}${query ? `?${query}` : ""}`, {
+    const response = await this.fetch(`${this.apiUrl}${path}${query ? `?${query}` : ""}`, {
       headers: {
         Accept: "application/json",
         ...(this.options.accessToken
@@ -659,7 +669,7 @@ export class ContentCloudSystemRestClient {
     path: string,
     body: RequestBodyType,
   ): Promise<ResponseBodyType> {
-    const response = await this.fetch(`${this.options.baseUrl}${path}`, {
+    const response = await this.fetch(`${this.apiUrl}${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

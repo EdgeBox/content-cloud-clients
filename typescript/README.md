@@ -1,5 +1,15 @@
 # Content Cloud TypeScript clients
 
+## Base URL and compatibility date
+
+The base URL of every client is the host of the space's environment, `https://<space>-<environment>.live.<domain>` (`cdn` or `preview` in place of `live` for those APIs), without a version and without a trailing slash. Each request names the compatibility date as the first path segment after it: the REST clients send `<baseUrl>/<date>/rest/…`, the GraphQL client `<baseUrl>/<date>/graphql`. The server answers as of that date.
+
+The date is `CONTENT_CLOUD_COMPATIBILITY_DATE` in `client/content-cloud-compatibility-date.ts`. `content-cloud generate` writes the date the client is generated on into that file, or the date given with `--compatibility-date`. The `compatibilityDate` option of a client overrides it:
+
+```ts
+const client = createContentCloudGraphQLClient({ baseUrl, accessToken, compatibilityDate: "2026-03-04" });
+```
+
 ## Error handling
 
 The clients follow Contentful's error behaviour. Failures are thrown as typed errors you can catch and inspect.

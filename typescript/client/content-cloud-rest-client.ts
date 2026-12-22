@@ -201,7 +201,16 @@ export type TypedRestRequestOptions<
  * This is used to configure the client when creating an instance.
  */
 interface RestClientOptions {
+  /**
+   * The host of the space's environment (`https://<space>-<environment>.live.<domain>`), without a version or a
+   * trailing slash. Requests go to `<baseUrl>/<compatibility date>/rest`.
+   */
   baseUrl?: string;
+  /**
+   * The compatibility date every request names, `YYYY-MM-DD`. Defaults to the date the client was generated with
+   * (`CONTENT_CLOUD_COMPATIBILITY_DATE` in content-cloud-compatibility-date.ts).
+   */
+  compatibilityDate?: string;
   accessToken?: string;
   spaceId?: string;
   environmentId?: string;
@@ -367,6 +376,7 @@ export class ContentCloudRestClient {
 
     this.system = new ContentCloudSystemRestClient({
       baseUrl: this.options.baseUrl,
+      compatibilityDate: this.options.compatibilityDate,
       accessToken: this.options.accessToken,
       spaceId: this.options.spaceId,
       environmentId: this.options.environmentId,

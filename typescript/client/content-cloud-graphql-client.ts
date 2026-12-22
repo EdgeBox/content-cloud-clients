@@ -1,3 +1,4 @@
+import { CONTENT_CLOUD_COMPATIBILITY_DATE } from "./content-cloud-compatibility-date";
 import { CONTENT_USER_DATA_ENTRY_TYPES, ContentTypes, ContentUserDataTypes, INDEPENDENT_ENTRY_TYPES } from "./graphql-schema";
 
 /**
@@ -37,9 +38,15 @@ export type GraphQLResponseFor<Policy extends GraphQLErrorPolicy, Data> = Policy
  */
 export interface GraphQLClientOptions {
   /**
-   * The base URL of the Content Cloud GraphQL API, excluding the `/graphql` endpoint.
+   * The host of the space's environment (`https://<space>-<environment>.live.<domain>`), without a version or a
+   * trailing slash. Requests go to `<baseUrl>/<compatibility date>/graphql`.
    */
   baseUrl: string;
+  /**
+   * The compatibility date every request names, `YYYY-MM-DD`. Defaults to the date the client was generated with
+   * ({@link CONTENT_CLOUD_COMPATIBILITY_DATE}).
+   */
+  compatibilityDate?: string;
   /**
    * The access token to use for authentication.
    */
@@ -129,7 +136,8 @@ export class ContentCloudGraphQLError extends Error {
    */
   readonly data?: Record<string, any> | null;
   /**
-   * The Contentful error code of the first error, falling back to its `extensions.code`.
+   * The Contentful error code of the first error, falling back to its `extensions.code`. Undefined when the first
+   * error has no `extensions`, as in the answer to a document that does not parse or validate.
    */
   readonly code?: string;
   /**
@@ -260,7 +268,7 @@ class ContentCloudGraphQLClient {
     requestOptions?: GraphQLRequestOptions,
   ): Promise<ResponseData | GraphQLResult<ResponseData>> {
     const errorPolicy = requestOptions?.errorPolicy ?? this.options.errorPolicy ?? "none";
-    let url = `${this.options.baseUrl}/graphql`;
+    let url = `${this.options.baseUrl}/${this.options.compatibilityDate ?? CONTENT_CLOUD_COMPATIBILITY_DATE}/graphql`;
     if (variables.userDataTypes) {
       // If userDataTypes are provided, append them to the URL as a query parameter
       url += `?user_data_types=${variables.userDataTypes.join(",")}`;
@@ -311,9 +319,7 @@ class ContentCloudGraphQLClient {
         throw new ContentCloudGraphQLError(
           response.status,
           body,
-          queryName
-            ? `GraphQL response does not contain data for query "${queryName}".`
-            : "GraphQL response does not contain data.",
+          queryName ? `GraphQL response does not contain data for query "${queryName}".` : "GraphQL response does not contain data.",
         );
       }
       return { data, ...(hasErrors ? { errors: result.errors } : {}) } as GraphQLResult<ResponseData>;
@@ -329,11 +335,7 @@ class ContentCloudGraphQLClient {
 
     if (queryName) {
       if (!result.data[queryName]) {
-        throw new ContentCloudGraphQLError(
-          response.status,
-          body,
-          `GraphQL response does not contain data for query "${queryName}".`,
-        );
+        throw new ContentCloudGraphQLError(response.status, body, `GraphQL response does not contain data for query "${queryName}".`);
       }
 
       return result.data[queryName] as ResponseData;
