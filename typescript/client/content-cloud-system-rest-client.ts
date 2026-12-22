@@ -549,17 +549,13 @@ function convertBase(value: string, fromBase: number, toBase: number): string {
   return result || "0";
 }
 
-/**
- * ContentCloudRestClient is a client for the Content Cloud REST API.
- * This is the base system client that's only aware of the native types and properties of the Content Cloud system and
- * it should be extended or used by your own Rest Client that's aware of your specific content structure.
- */
-
-/**
- * The last path segments a base URL of an earlier client ended in: the API and the version, which the client now adds
- * itself after the base URL.
- */
-const API_OR_VERSION_SEGMENT = /^(rest|graphql|latest|dev|\d{4}-\d{2}-\d{2})$/;
+/** The last path segment of a base URL that names the API, which the client adds itself after the base URL. */
+const API_SEGMENT = /^(rest|graphql)$/;
+/** A version: a date, or a named version, which counts as one directly after the host or after a service segment. */
+const DATE_SEGMENT = /^\d{4}-\d{2}-\d{2}$/;
+const NAMED_VERSION_SEGMENT = /^(latest|dev)$/;
+/** The services of the path form, `<host>/<subdomain>/<service>`; `dev` is one of them. */
+const SERVICE_SEGMENT = /^(live|cdn|preview|dev)$/;
 
 /** Whether the value is a calendar date as `YYYY-MM-DD`: `2026-02-30` is none. */
 function isCalendarDate(value: string): boolean {
@@ -571,23 +567,39 @@ function isCalendarDate(value: string): boolean {
 }
 
 /**
- * Throws for options no request could be sent with: no base URL, a base URL with a trailing slash or one that ends in
- * the API or a version, as an earlier client's did, and a compatibility date that is no calendar date as `YYYY-MM-DD`.
+ * Throws for options no request could be sent with: no base URL, a base URL with a trailing slash, a query or a
+ * fragment, or one that ends in the API or a version, and a compatibility date that is no calendar date as
+ * `YYYY-MM-DD`. `environmentVariable` names the variable the base URL is read from when the option is not given.
  */
 export function checkClientOptions<Options extends { baseUrl?: unknown; compatibilityDate?: unknown }>(
   options: Options,
+  environmentVariable?: string,
 ): asserts options is Options & { baseUrl: string } {
   if (typeof options.baseUrl !== "string" || !options.baseUrl) {
-    throw new Error("baseUrl is required: the host of the space's environment.");
+    throw new Error(
+      environmentVariable
+        ? `baseUrl is required: the host of the space's environment, as the baseUrl option or the environment variable ${environmentVariable}.`
+        : "baseUrl is required: the host of the space's environment.",
+    );
+  }
+  if (/[?#]/.test(options.baseUrl)) {
+    throw new Error("baseUrl must not carry a query or a fragment.");
   }
   if (options.baseUrl.endsWith("/")) {
     throw new Error("baseUrl must not end with a slash.");
   }
-  const path = options.baseUrl.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").replace(/[?#].*$/, "");
-  const last = path.substring(path.lastIndexOf("/") + 1);
-  if (path && API_OR_VERSION_SEGMENT.test(last)) {
+  const segments = options.baseUrl
+    .replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, "")
+    .split("/")
+    .filter(Boolean);
+  const last = segments[segments.length - 1];
+  const previous = segments[segments.length - 2];
+  const isVersion =
+    last !== undefined &&
+    (DATE_SEGMENT.test(last) || (NAMED_VERSION_SEGMENT.test(last) && (previous === undefined || SERVICE_SEGMENT.test(previous))));
+  if (last !== undefined && (API_SEGMENT.test(last) || isVersion)) {
     throw new Error(
-      `baseUrl must not end in "/${last}": the client adds the compatibility date and the API path itself, so pass the host of the space's environment (see "Upgrading" in the README).`,
+      `baseUrl must not end in "/${last}": the client adds the compatibility date and the API path itself, so pass the host of the space's environment.`,
     );
   }
   if (
@@ -598,6 +610,21 @@ export function checkClientOptions<Options extends { baseUrl?: unknown; compatib
   }
 }
 
+/** The options of a ContentCloudSystemRestClient. */
+interface SystemRestClientOptions {
+  baseUrl: string;
+  compatibilityDate?: string;
+  accessToken?: string;
+  spaceId?: string;
+  environmentId?: string;
+  fetch?: typeof fetch;
+}
+
+/**
+ * ContentCloudRestClient is a client for the Content Cloud REST API.
+ * This is the base system client that's only aware of the native types and properties of the Content Cloud system and
+ * it should be extended or used by your own Rest Client that's aware of your specific content structure.
+ */
 export class ContentCloudSystemRestClient {
   /**
    * Convert a base 62 string to a base 36 string.
@@ -614,25 +641,20 @@ export class ContentCloudSystemRestClient {
    * Create a new instance of the ContentCloudRestClient.
    *
    * @param {object} options
-   * @param {string} options.baseUrl The host of the space's environment, without a version. Requests go to `<baseUrl>/<compatibility date>/rest`; a trailing slash, or a base URL ending in `/rest`, `/graphql`, `/latest`, `/dev` or a date, throws.
+   * @param {string} options.baseUrl The host of the space's environment, without a version. Requests go to `<baseUrl>/<compatibility date>/rest`; a trailing slash, a query or a fragment, or a base URL ending in `/rest`, `/graphql` or a version, throws.
    * @param {string} [options.compatibilityDate] The compatibility date every request names, a calendar date as `YYYY-MM-DD`; anything else throws. Defaults to the date the client was generated with.
    * @param {string} [options.accessToken] The access token to use for authentication. This is optional and will use the public environment permissions if not provided.
    * @param {string} [options.spaceId] The space ID to use for the requests. This is optional and only required when using the cacheId helper.
    * @param {string} [options.environmentId] The environment ID to use for the requests. This is optional and only required when using the cacheId helper.
    * @param {typeof fetch} [options.fetch] The fetch function to use for the requests. This is optional and will use the global fetch function if not provided.
    */
-  constructor(
-    private readonly options: {
-      baseUrl: string;
-      compatibilityDate?: string;
-      accessToken?: string;
-      spaceId?: string;
-      environmentId?: string;
-      fetch?: typeof fetch;
-    },
-  ) {
-    checkClientOptions(options);
+  constructor(options: SystemRestClientOptions) {
+    // A copy: a change to the caller's object after construction does not reach the requests.
+    this.options = { ...options };
+    checkClientOptions(this.options);
   }
+
+  private readonly options: SystemRestClientOptions;
 
   /**
    * The URL the paths of the requests are appended to: `<baseUrl>/<compatibility date>/rest`.

@@ -203,9 +203,8 @@ export type TypedRestRequestOptions<
 interface RestClientOptions {
   /**
    * The host of the space's environment (`https://<space>-<environment>.live.<domain>`), without a version. Requests go
-   * to `<baseUrl>/<compatibility date>/rest`; a trailing slash, or a base URL ending in `/rest`, `/graphql`, `/latest`,
-   * `/dev` or a date, throws. Defaults to the environment variable
-   * `CC_SATELLITE_BASE_URL`.
+   * to `<baseUrl>/<compatibility date>/rest`; a trailing slash, a query or a fragment, or a base URL ending in `/rest`,
+   * `/graphql` or a version, throws. Defaults to the environment variable `CC_SATELLITE_BASE_URL`.
    */
   baseUrl?: string;
   /**
@@ -333,7 +332,7 @@ export class ContentCloudRestClient {
         this.options.baseUrl = process.env.CC_SATELLITE_BASE_URL;
       }
     }
-    checkClientOptions(this.options);
+    checkClientOptions(this.options, "CC_SATELLITE_BASE_URL");
 
     // if the access token is not provided, we try to set it from the environment variable
     if (!this.options.accessToken) {

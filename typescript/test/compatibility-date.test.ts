@@ -69,13 +69,21 @@ describe("compatibility date", () => {
     assert.deepEqual(await requestedUrls("2024-02-29"), [`${BASE_URL}/2024-02-29/rest/entries`, `${BASE_URL}/2024-02-29/graphql`]);
   });
 
-  for (const ending of ["/rest", "/graphql", "/latest", "/dev", "/2025-01-01", "/latest/rest", "/2025-01-01/graphql"]) {
-    it(`refuses the base URL of an earlier client, ending in "${ending}", in every client, naming the segment to drop`, () => {
-      const last = ending.substring(ending.lastIndexOf("/"));
+  const PATH_FORM = "https://content-cloud.example.workers.dev/abc123";
+  for (const baseUrl of [
+    ...["/rest", "/graphql", "/latest", "/dev", "/2025-01-01", "/latest/rest", "/2025-01-01/graphql"].map(
+      (ending) => `${BASE_URL}${ending}`,
+    ),
+    ...["/live/latest", "/cdn/dev", "/dev/latest", "/dev/dev", "/live/2025-01-01", "/preview/rest", "/dev/graphql"].map(
+      (ending) => `${PATH_FORM}${ending}`,
+    ),
+  ]) {
+    it(`refuses the base URL ${baseUrl}, which ends in the API or a version, in every client, naming the segment`, () => {
+      const last = baseUrl.substring(baseUrl.lastIndexOf("/"));
       for (const create of [
-        () => new ContentCloudSystemRestClient({ baseUrl: `${BASE_URL}${ending}` }),
-        () => createContentCloudGraphQLClient({ baseUrl: `${BASE_URL}${ending}` }),
-        () => new ContentCloudRestClient({ baseUrl: `${BASE_URL}${ending}` }),
+        () => new ContentCloudSystemRestClient({ baseUrl }),
+        () => createContentCloudGraphQLClient({ baseUrl }),
+        () => new ContentCloudRestClient({ baseUrl }),
       ]) {
         assert.throws(
           create,
@@ -85,11 +93,47 @@ describe("compatibility date", () => {
     });
   }
 
-  it("takes a base URL of the path form, which ends in the service", async () => {
+  for (const service of ["live", "cdn", "preview", "dev"]) {
+    it(`takes a base URL of the path form, which ends in the service ${service}, in every client`, async () => {
+      const baseUrl = `${PATH_FORM}/${service}`;
+      const rest = recordingFetch({ ok: true });
+      await new ContentCloudSystemRestClient({ baseUrl, compatibilityDate: "2026-03-04", fetch: rest.fetchImpl }).get("/entries");
+      const graphql = recordingFetch({ data: { result: {} } });
+      await createContentCloudGraphQLClient({ baseUrl, compatibilityDate: "2026-03-04", fetch: graphql.fetchImpl }).query(
+        "{ result }",
+        {},
+        "result",
+      );
+      assert.deepEqual([...rest.urls, ...graphql.urls], [`${baseUrl}/2026-03-04/rest/entries`, `${baseUrl}/2026-03-04/graphql`]);
+      assert.equal(new ContentCloudRestClient({ baseUrl }).baseUrl, baseUrl);
+    });
+  }
+
+  for (const suffix of ["?space=abc", "#top", "/?x=1", "?"]) {
+    it(`refuses a base URL with a query or a fragment, ${JSON.stringify(suffix)}, in every client`, () => {
+      for (const create of [
+        () => new ContentCloudSystemRestClient({ baseUrl: `${BASE_URL}${suffix}` }),
+        () => createContentCloudGraphQLClient({ baseUrl: `${BASE_URL}${suffix}` }),
+        () => new ContentCloudRestClient({ baseUrl: `${BASE_URL}${suffix}` }),
+      ]) {
+        assert.throws(create, /baseUrl must not carry a query or a fragment/);
+      }
+    });
+  }
+
+  it("sends to the base URL it was created with, whatever the caller does with the options object afterwards", async () => {
     const rest = recordingFetch({ ok: true });
-    const baseUrl = "https://content-cloud.example.workers.dev/abc123/live";
-    await new ContentCloudSystemRestClient({ baseUrl, compatibilityDate: "2026-03-04", fetch: rest.fetchImpl }).get("/entries");
-    assert.deepEqual(rest.urls, [`${baseUrl}/2026-03-04/rest/entries`]);
+    const restOptions = { baseUrl: BASE_URL, compatibilityDate: "2026-03-04", fetch: rest.fetchImpl };
+    const restClient = new ContentCloudSystemRestClient(restOptions);
+    restOptions.baseUrl = "https://elsewhere.test/";
+    restOptions.compatibilityDate = "not a date";
+    await restClient.get("/entries");
+    const graphql = recordingFetch({ data: { result: {} } });
+    const graphqlOptions = { baseUrl: BASE_URL, compatibilityDate: "2026-03-04", fetch: graphql.fetchImpl };
+    const graphqlClient = createContentCloudGraphQLClient(graphqlOptions);
+    graphqlOptions.baseUrl = "https://elsewhere.test/";
+    await graphqlClient.query("{ result }", {}, "result");
+    assert.deepEqual([...rest.urls, ...graphql.urls], [`${BASE_URL}/2026-03-04/rest/entries`, `${BASE_URL}/2026-03-04/graphql`]);
   });
 
   it("refuses a missing base URL with its own error, not a TypeError", () => {

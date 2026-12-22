@@ -2,7 +2,7 @@
 
 ## Base URL and compatibility date
 
-The base URL of every client is the host of the space's environment, `https://<space>-<environment>.live.<domain>` (`cdn` or `preview` in place of `live` for those APIs), without a version or an API path; a client throws on a trailing slash and on a base URL that ends in `/rest`, `/graphql`, `/latest`, `/dev` or a date (see "Upgrading"), and when there is none. The REST client reads it from the environment variable `CC_SATELLITE_BASE_URL` when the `baseUrl` option is not given. Each request names the compatibility date as the first path segment after it: the REST clients send `<baseUrl>/<date>/rest/…`, the GraphQL client `<baseUrl>/<date>/graphql`. The server resolves the date of each request and records it.
+The base URL of every client is the host of the space's environment, `https://<space>-<environment>.live.<domain>` (`cdn` or `preview` in place of `live` for those APIs), without a version or an API path. In the path form it is `https://<host>/<subdomain>/<service>`, where the service is `live`, `cdn`, `preview` or `dev`. A client throws when there is none, on a trailing slash, a query or a fragment, and on a base URL that ends in `/rest`, `/graphql` or a version: a date, or `latest` or `dev` directly after the host or after the service. The REST client reads it from the environment variable `CC_SATELLITE_BASE_URL` when the `baseUrl` option is not given. Each request names the compatibility date as the first path segment after it: the REST clients send `<baseUrl>/<date>/rest/…`, the GraphQL client `<baseUrl>/<date>/graphql`. The server resolves the date of each request and records it.
 
 The date is `CONTENT_CLOUD_COMPATIBILITY_DATE` in the schema file the server generates with the client, `rest-schema.ts` or `graphql-schema.ts`: the date given with `content-cloud generate --compatibility-date`, or else the server's UTC date of generation, which it also writes for a date that is no calendar date up to that day. The `compatibilityDate` option of a client overrides it. It takes a calendar date as `YYYY-MM-DD`, and the client throws on anything else, `2026-02-30` included:
 
@@ -10,13 +10,9 @@ The date is `CONTENT_CLOUD_COMPATIBILITY_DATE` in the schema file the server gen
 const client = createContentCloudGraphQLClient({ baseUrl, accessToken, compatibilityDate: "2026-03-04" });
 ```
 
-## Upgrading
-
-A client of an earlier release took a base URL that ended in the version and the API, such as `https://<space>-<environment>.live.<domain>/latest/rest` or `…/2025-01-01/graphql`. A client of this release adds both itself, so it throws on such a base URL and names the segment to drop. Pass the host alone, `https://<space>-<environment>.live.<domain>`, and give a date with the `compatibilityDate` option, or regenerate with `content-cloud generate --compatibility-date`.
-
 ## Client files
 
-`client/manifest.json` lists the files of each API that `content-cloud generate` downloads from `main`: `client` with the client code, `auth` with the code that signs JWTs. Every CLI from 2.0.0 on reads it, so a file added, split or renamed here reaches those CLIs, and the manifest changes with the files. CLI 1.0.x reads no manifest and downloads fixed names: `content-cloud-graphql-client.ts` for GraphQL, `content-cloud-system-rest-client.ts` and `content-cloud-rest-client.ts` for REST, and `content-cloud-authentication.ts` with the auth files.
+`client/manifest.json` lists the files of each API that `content-cloud generate` downloads from `main`: `client` with the client code, `auth` with the code that signs JWTs. The CLI reads it, so a file added, split or renamed here reaches the CLI, and the manifest changes with the files.
 
 ## Error handling
 
