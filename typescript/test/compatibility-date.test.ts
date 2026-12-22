@@ -38,15 +38,15 @@ describe("compatibility date", () => {
     assert.deepEqual(await requestedUrls("2026-03-04"), [`${BASE_URL}/2026-03-04/rest/entries`, `${BASE_URL}/2026-03-04/graphql`]);
   });
 
-  for (const given of ["", "../x", "2026-6-1", "latest", "2026-03-04/x", "20260304"]) {
-    it(`refuses the compatibilityDate option "${given}", which is no date as YYYY-MM-DD`, () => {
+  for (const given of ["", ".", "..", "../x", "2026-6-1", "latest", "2026-03-04/x", "20260304", "2026-02-30", "2026-13-01", "2025-02-29"]) {
+    it(`refuses the compatibilityDate option "${given}", which is no calendar date as YYYY-MM-DD`, () => {
       assert.throws(
         () => new ContentCloudSystemRestClient({ baseUrl: BASE_URL, compatibilityDate: given }),
-        /compatibilityDate must be a date as YYYY-MM-DD/,
+        /compatibilityDate must be a calendar date as YYYY-MM-DD/,
       );
       assert.throws(
         () => createContentCloudGraphQLClient({ baseUrl: BASE_URL, compatibilityDate: given }),
-        /compatibilityDate must be a date as YYYY-MM-DD/,
+        /compatibilityDate must be a calendar date as YYYY-MM-DD/,
       );
     });
   }
@@ -63,6 +63,52 @@ describe("compatibility date", () => {
     ]) {
       assert.throws(create, /baseUrl must not end with a slash/);
     }
+  });
+
+  it("takes the calendar date 2024-02-29", async () => {
+    assert.deepEqual(await requestedUrls("2024-02-29"), [`${BASE_URL}/2024-02-29/rest/entries`, `${BASE_URL}/2024-02-29/graphql`]);
+  });
+
+  for (const ending of ["/rest", "/graphql", "/latest", "/dev", "/2025-01-01", "/latest/rest", "/2025-01-01/graphql"]) {
+    it(`refuses the base URL of an earlier client, ending in "${ending}", in every client, naming the segment to drop`, () => {
+      const last = ending.substring(ending.lastIndexOf("/"));
+      for (const create of [
+        () => new ContentCloudSystemRestClient({ baseUrl: `${BASE_URL}${ending}` }),
+        () => createContentCloudGraphQLClient({ baseUrl: `${BASE_URL}${ending}` }),
+        () => new ContentCloudRestClient({ baseUrl: `${BASE_URL}${ending}` }),
+      ]) {
+        assert.throws(
+          create,
+          new RegExp(`baseUrl must not end in "${last}": the client adds the compatibility date and the API path itself`),
+        );
+      }
+    });
+  }
+
+  it("takes a base URL of the path form, which ends in the service", async () => {
+    const rest = recordingFetch({ ok: true });
+    const baseUrl = "https://content-cloud.example.workers.dev/abc123/live";
+    await new ContentCloudSystemRestClient({ baseUrl, compatibilityDate: "2026-03-04", fetch: rest.fetchImpl }).get("/entries");
+    assert.deepEqual(rest.urls, [`${baseUrl}/2026-03-04/rest/entries`]);
+  });
+
+  it("refuses a missing base URL with its own error, not a TypeError", () => {
+    for (const create of [
+      () => new ContentCloudSystemRestClient({} as any),
+      () => createContentCloudGraphQLClient({} as any),
+      () => new ContentCloudSystemRestClient({ baseUrl: "" }),
+    ]) {
+      assert.throws(create, (e: unknown) => !(e instanceof TypeError) && /baseUrl is required/.test((e as Error).message));
+    }
+  });
+
+  it("names the compatibility date in the cache ID", () => {
+    assert.equal(new ContentCloudSystemRestClient({ baseUrl: BASE_URL, spaceId: "s", environmentId: "e" }).cacheId, `s-e@${SCHEMA_DATE}`);
+    assert.equal(
+      new ContentCloudSystemRestClient({ baseUrl: BASE_URL, spaceId: "s", compatibilityDate: "2026-03-04" }).cacheId,
+      "s@2026-03-04",
+    );
+    assert.equal(new ContentCloudSystemRestClient({ baseUrl: BASE_URL }).cacheId, `default@${SCHEMA_DATE}`);
   });
 });
 
@@ -82,11 +128,11 @@ describe("compatibility date through ContentCloudRestClient", () => {
     assert.ok((await requestedUrl("2026-03-04")).startsWith(`${BASE_URL}/2026-03-04/rest/`));
   });
 
-  for (const given of ["", "2026-6-1", "latest"]) {
+  for (const given of ["", "2026-6-1", "latest", "2026-02-30"]) {
     it(`refuses the compatibilityDate option "${given}"`, () => {
       assert.throws(
         () => new ContentCloudRestClient({ baseUrl: BASE_URL, compatibilityDate: given }),
-        /compatibilityDate must be a date as YYYY-MM-DD/,
+        /compatibilityDate must be a calendar date as YYYY-MM-DD/,
       );
     });
   }

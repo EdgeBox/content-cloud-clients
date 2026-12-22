@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { CollectionResponse, ContentCloudSystemRestClient } from "./content-cloud-system-rest-client";
+import { checkClientOptions, CollectionResponse, ContentCloudSystemRestClient } from "./content-cloud-system-rest-client";
 import { AnyIndependentEntry, ContentTypes, ContentUserDataTypes, Entry, EntryLink } from "./rest-schema";
 
 export type RestListResponse<ItemType extends object = AnyIndependentEntry> = CollectionResponse<ItemType>;
@@ -203,19 +203,19 @@ export type TypedRestRequestOptions<
 interface RestClientOptions {
   /**
    * The host of the space's environment (`https://<space>-<environment>.live.<domain>`), without a version. Requests go
-   * to `<baseUrl>/<compatibility date>/rest`; a trailing slash throws. Defaults to the environment variable
+   * to `<baseUrl>/<compatibility date>/rest`; a trailing slash, or a base URL ending in `/rest`, `/graphql`, `/latest`,
+   * `/dev` or a date, throws. Defaults to the environment variable
    * `CC_SATELLITE_BASE_URL`.
    */
   baseUrl?: string;
   /**
-   * The compatibility date every request names, `YYYY-MM-DD`; any other format throws. Defaults to the date the client
+   * The compatibility date every request names, a calendar date as `YYYY-MM-DD`; anything else throws. Defaults to the date the client
    * was generated with (`CONTENT_CLOUD_COMPATIBILITY_DATE` in rest-schema.ts).
    */
   compatibilityDate?: string;
   accessToken?: string;
   spaceId?: string;
   environmentId?: string;
-  apiVersion?: string;
   fetch?: typeof fetch;
 }
 
@@ -278,8 +278,9 @@ function flattenFilter(filter: Record<string, any>, prefix: string = "", root: b
 
 /**
  * The main class for the Content Cloud REST client.
- * This class will use your custom content model from the accompanying schema.ts file.
- * If you need a standalone client to work with unknown content models, please use the ContentCloudSystemRestClient.
+ * This class will use your custom content model from the accompanying rest-schema.ts file.
+ * To work with content models it has no types for, use the ContentCloudSystemRestClient, which reads only the
+ * compatibility date from rest-schema.ts.
  */
 export class ContentCloudRestClient {
   /**
@@ -331,14 +332,8 @@ export class ContentCloudRestClient {
       if (typeof process === "object") {
         this.options.baseUrl = process.env.CC_SATELLITE_BASE_URL;
       }
-      if (!this.options.baseUrl) {
-        throw Error("baseUrl is required.");
-      }
     }
-
-    if (this.options.baseUrl.endsWith("/")) {
-      throw new Error("baseUrl must not end with a slash.");
-    }
+    checkClientOptions(this.options);
 
     // if the access token is not provided, we try to set it from the environment variable
     if (!this.options.accessToken) {

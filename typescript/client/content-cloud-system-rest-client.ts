@@ -554,6 +554,50 @@ function convertBase(value: string, fromBase: number, toBase: number): string {
  * This is the base system client that's only aware of the native types and properties of the Content Cloud system and
  * it should be extended or used by your own Rest Client that's aware of your specific content structure.
  */
+
+/**
+ * The last path segments a base URL of an earlier client ended in: the API and the version, which the client now adds
+ * itself after the base URL.
+ */
+const API_OR_VERSION_SEGMENT = /^(rest|graphql|latest|dev|\d{4}-\d{2}-\d{2})$/;
+
+/** Whether the value is a calendar date as `YYYY-MM-DD`: `2026-02-30` is none. */
+function isCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+}
+
+/**
+ * Throws for options no request could be sent with: no base URL, a base URL with a trailing slash or one that ends in
+ * the API or a version, as an earlier client's did, and a compatibility date that is no calendar date as `YYYY-MM-DD`.
+ */
+export function checkClientOptions<Options extends { baseUrl?: unknown; compatibilityDate?: unknown }>(
+  options: Options,
+): asserts options is Options & { baseUrl: string } {
+  if (typeof options.baseUrl !== "string" || !options.baseUrl) {
+    throw new Error("baseUrl is required: the host of the space's environment.");
+  }
+  if (options.baseUrl.endsWith("/")) {
+    throw new Error("baseUrl must not end with a slash.");
+  }
+  const path = options.baseUrl.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").replace(/[?#].*$/, "");
+  const last = path.substring(path.lastIndexOf("/") + 1);
+  if (path && API_OR_VERSION_SEGMENT.test(last)) {
+    throw new Error(
+      `baseUrl must not end in "/${last}": the client adds the compatibility date and the API path itself, so pass the host of the space's environment (see "Upgrading" in the README).`,
+    );
+  }
+  if (
+    options.compatibilityDate !== undefined &&
+    (typeof options.compatibilityDate !== "string" || !isCalendarDate(options.compatibilityDate))
+  ) {
+    throw new Error(`compatibilityDate must be a calendar date as YYYY-MM-DD, got ${JSON.stringify(options.compatibilityDate)}.`);
+  }
+}
+
 export class ContentCloudSystemRestClient {
   /**
    * Convert a base 62 string to a base 36 string.
@@ -570,8 +614,8 @@ export class ContentCloudSystemRestClient {
    * Create a new instance of the ContentCloudRestClient.
    *
    * @param {object} options
-   * @param {string} options.baseUrl The host of the space's environment, without a version. Requests go to `<baseUrl>/<compatibility date>/rest`; a trailing slash throws.
-   * @param {string} [options.compatibilityDate] The compatibility date every request names, `YYYY-MM-DD`; any other format throws. Defaults to the date the client was generated with.
+   * @param {string} options.baseUrl The host of the space's environment, without a version. Requests go to `<baseUrl>/<compatibility date>/rest`; a trailing slash, or a base URL ending in `/rest`, `/graphql`, `/latest`, `/dev` or a date, throws.
+   * @param {string} [options.compatibilityDate] The compatibility date every request names, a calendar date as `YYYY-MM-DD`; anything else throws. Defaults to the date the client was generated with.
    * @param {string} [options.accessToken] The access token to use for authentication. This is optional and will use the public environment permissions if not provided.
    * @param {string} [options.spaceId] The space ID to use for the requests. This is optional and only required when using the cacheId helper.
    * @param {string} [options.environmentId] The environment ID to use for the requests. This is optional and only required when using the cacheId helper.
@@ -587,19 +631,14 @@ export class ContentCloudSystemRestClient {
       fetch?: typeof fetch;
     },
   ) {
-    if (options.compatibilityDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(options.compatibilityDate)) {
-      throw new Error(`compatibilityDate must be a date as YYYY-MM-DD, got "${options.compatibilityDate}".`);
-    }
-    if (options.baseUrl.endsWith("/")) {
-      throw new Error("baseUrl must not end with a slash.");
-    }
+    checkClientOptions(options);
   }
 
   /**
    * The URL the paths of the requests are appended to: `<baseUrl>/<compatibility date>/rest`.
    */
   get apiUrl(): string {
-    return `${this.options.baseUrl}/${this.options.compatibilityDate ?? CONTENT_CLOUD_COMPATIBILITY_DATE}/rest`;
+    return `${this.options.baseUrl}/${this.compatibilityDate}/rest`;
   }
 
   /**
@@ -612,19 +651,20 @@ export class ContentCloudSystemRestClient {
   }
 
   /**
-   * The cache ID is used to identify the cache for the space and environment.
+   * The cache ID is used to identify the cache for the space, the environment and the compatibility date the client's
+   * requests name, as `<space>-<environment>@<date>`.
    */
   get cacheId(): string {
-    if (this.options.spaceId) {
-      if (this.options.environmentId) {
-        return `${this.options.spaceId}-${this.options.environmentId}`;
-      }
-      return this.options.spaceId;
-    }
-    if (this.options.environmentId) {
-      return this.options.environmentId;
-    }
-    return "default";
+    const scope =
+      this.options.spaceId && this.options.environmentId
+        ? `${this.options.spaceId}-${this.options.environmentId}`
+        : (this.options.spaceId ?? this.options.environmentId ?? "default");
+    return `${scope}@${this.compatibilityDate}`;
+  }
+
+  /** The compatibility date every request names: the option, else the date the client was generated with. */
+  get compatibilityDate(): string {
+    return this.options.compatibilityDate ?? CONTENT_CLOUD_COMPATIBILITY_DATE;
   }
 
   /**
