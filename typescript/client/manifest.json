@@ -1,0 +1,10 @@
+{
+  "rest": {
+    "client": ["content-cloud-system-rest-client.ts", "content-cloud-rest-client.ts"],
+    "auth": ["content-cloud-authentication.ts"]
+  },
+  "graphql": {
+    "client": ["content-cloud-graphql-client.ts"],
+    "auth": ["content-cloud-authentication.ts"]
+  }
+}

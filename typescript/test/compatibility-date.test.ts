@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createContentCloudGraphQLClient } from "../client/content-cloud-graphql-client";
+import { ContentCloudRestClient } from "../client/content-cloud-rest-client";
 import { ContentCloudSystemRestClient } from "../client/content-cloud-system-rest-client";
 
 const BASE_URL = "https://space-environment.live.cloud.test";
@@ -53,4 +54,55 @@ describe("compatibility date", () => {
   it("sends a date after today as given, which the server answers as of its own date", async () => {
     assert.deepEqual(await requestedUrls("2099-01-01"), [`${BASE_URL}/2099-01-01/rest/entries`, `${BASE_URL}/2099-01-01/graphql`]);
   });
+
+  it("refuses a base URL with a trailing slash in every client", () => {
+    for (const create of [
+      () => new ContentCloudSystemRestClient({ baseUrl: `${BASE_URL}/` }),
+      () => createContentCloudGraphQLClient({ baseUrl: `${BASE_URL}/` }),
+      () => new ContentCloudRestClient({ baseUrl: `${BASE_URL}/` }),
+    ]) {
+      assert.throws(create, /baseUrl must not end with a slash/);
+    }
+  });
+});
+
+describe("compatibility date through ContentCloudRestClient", () => {
+  async function requestedUrl(compatibilityDate?: string) {
+    const { urls, fetchImpl } = recordingFetch({ sys: { type: "Array" }, items: [], total: 0, skip: 0, limit: 100 });
+    await new ContentCloudRestClient({ baseUrl: BASE_URL, compatibilityDate, fetch: fetchImpl }).contentCollection();
+    assert.equal(urls.length, 1);
+    return urls[0]!;
+  }
+
+  it("sends the compatibility date of the schema file", async () => {
+    assert.ok((await requestedUrl()).startsWith(`${BASE_URL}/${SCHEMA_DATE}/rest/`));
+  });
+
+  it("sends the compatibilityDate option in place of it", async () => {
+    assert.ok((await requestedUrl("2026-03-04")).startsWith(`${BASE_URL}/2026-03-04/rest/`));
+  });
+
+  for (const given of ["", "2026-6-1", "latest"]) {
+    it(`refuses the compatibilityDate option "${given}"`, () => {
+      assert.throws(
+        () => new ContentCloudRestClient({ baseUrl: BASE_URL, compatibilityDate: given }),
+        /compatibilityDate must be a date as YYYY-MM-DD/,
+      );
+    });
+  }
+});
+
+describe("ContentCloudRestClient: the token's scopes", () => {
+  function tokenWith(payload: Record<string, unknown>) {
+    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    return `${encode({ alg: "none" })}.${encode(payload)}.`;
+  }
+
+  for (const scope of ["space:abc environment:def", ["space:abc", "environment:def"]]) {
+    it(`takes the space and the environment from the scope ${JSON.stringify(scope)}`, () => {
+      const client = new ContentCloudRestClient({ baseUrl: BASE_URL, accessToken: tokenWith({ scope }) });
+      assert.equal(client.spaceId, "abc");
+      assert.equal(client.environmentId, "def");
+    });
+  }
 });

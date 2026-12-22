@@ -43,8 +43,8 @@ export type GraphQLResponseFor<Policy extends GraphQLErrorPolicy, Data> = Policy
  */
 export interface GraphQLClientOptions {
   /**
-   * The host of the space's environment (`https://<space>-<environment>.live.<domain>`), without a version or a
-   * trailing slash. Requests go to `<baseUrl>/<compatibility date>/graphql`.
+   * The host of the space's environment (`https://<space>-<environment>.live.<domain>`), without a version. Requests go
+   * to `<baseUrl>/<compatibility date>/graphql`; a trailing slash throws.
    */
   baseUrl: string;
   /**
@@ -242,6 +242,9 @@ class ContentCloudGraphQLClient {
   constructor(private readonly options: GraphQLClientOptions) {
     if (options.compatibilityDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(options.compatibilityDate)) {
       throw new Error(`compatibilityDate must be a date as YYYY-MM-DD, got "${options.compatibilityDate}".`);
+    }
+    if (options.baseUrl.endsWith("/")) {
+      throw new Error("baseUrl must not end with a slash.");
     }
   }
 

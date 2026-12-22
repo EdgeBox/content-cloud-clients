@@ -202,14 +202,14 @@ export type TypedRestRequestOptions<
  */
 interface RestClientOptions {
   /**
-   * The host of the space's environment (`https://<space>-<environment>.live.<domain>`), without a version or a
-   * trailing slash. Requests go to `<baseUrl>/<compatibility date>/rest`. Defaults to the environment variable
+   * The host of the space's environment (`https://<space>-<environment>.live.<domain>`), without a version. Requests go
+   * to `<baseUrl>/<compatibility date>/rest`; a trailing slash throws. Defaults to the environment variable
    * `CC_SATELLITE_BASE_URL`.
    */
   baseUrl?: string;
   /**
-   * The compatibility date every request names, `YYYY-MM-DD`. Defaults to the date the client was generated with
-   * (`CONTENT_CLOUD_COMPATIBILITY_DATE` in rest-schema.ts).
+   * The compatibility date every request names, `YYYY-MM-DD`; any other format throws. Defaults to the date the client
+   * was generated with (`CONTENT_CLOUD_COMPATIBILITY_DATE` in rest-schema.ts).
    */
   compatibilityDate?: string;
   accessToken?: string;
@@ -368,9 +368,9 @@ export class ContentCloudRestClient {
       if (this.token?.environmentIds?.length) {
         this.options.environmentId = this.token.environmentIds[0];
       } else {
-        const environmentScopes = scopes?.find((c: string) => c.startsWith("environment:"));
-        if (environmentScopes?.length) {
-          this.options.environmentId = environmentScopes[0].substring("environment:".length);
+        const environmentScope = scopes?.find((c: string) => c.startsWith("environment:"));
+        if (environmentScope) {
+          this.options.environmentId = environmentScope.substring("environment:".length);
         }
       }
     }

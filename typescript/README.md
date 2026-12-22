@@ -2,13 +2,17 @@
 
 ## Base URL and compatibility date
 
-The base URL of every client is the host of the space's environment, `https://<space>-<environment>.live.<domain>` (`cdn` or `preview` in place of `live` for those APIs), without a version and without a trailing slash. The REST client reads it from the environment variable `CC_SATELLITE_BASE_URL` when the `baseUrl` option is not given. Each request names the compatibility date as the first path segment after it: the REST clients send `<baseUrl>/<date>/rest/…`, the GraphQL client `<baseUrl>/<date>/graphql`. The server resolves the date of each request and records it.
+The base URL of every client is the host of the space's environment, `https://<space>-<environment>.live.<domain>` (`cdn` or `preview` in place of `live` for those APIs), without a version; a trailing slash throws. The REST client reads it from the environment variable `CC_SATELLITE_BASE_URL` when the `baseUrl` option is not given. Each request names the compatibility date as the first path segment after it: the REST clients send `<baseUrl>/<date>/rest/…`, the GraphQL client `<baseUrl>/<date>/graphql`. The server resolves the date of each request and records it.
 
 The date is `CONTENT_CLOUD_COMPATIBILITY_DATE` in the schema file the server generates with the client, `rest-schema.ts` or `graphql-schema.ts`: the date given with `content-cloud generate --compatibility-date`, or else the server's UTC date of generation, which it also writes for a date that is no calendar date up to that day. The `compatibilityDate` option of a client overrides it. It takes a date as `YYYY-MM-DD`, and the client throws on any other format:
 
 ```ts
 const client = createContentCloudGraphQLClient({ baseUrl, accessToken, compatibilityDate: "2026-03-04" });
 ```
+
+## Client files
+
+`client/manifest.json` lists the files of each API that `content-cloud generate` downloads from `main`: `client` with the client code, `auth` with the code that signs JWTs. A file added, split or renamed here reaches every CLI through it, so the manifest changes with the files.
 
 ## Error handling
 
