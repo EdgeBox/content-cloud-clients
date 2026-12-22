@@ -10,6 +10,13 @@ The date is `CONTENT_CLOUD_COMPATIBILITY_DATE` in the schema file the server gen
 const client = createContentCloudGraphQLClient({ baseUrl, accessToken, compatibilityDate: "2026-03-04" });
 ```
 
+## Upgrading
+
+A client of this version throws on the base URLs that integrations passed before. To upgrade one:
+
+- Pass the host of the space's environment as the base URL: `https://<space>-<environment>.live.<domain>`, not `https://<space>-<environment>.live.<domain>/latest/rest` for the REST clients or `https://<space>-<environment>.live.<domain>/<date>` for the GraphQL client. The client adds the compatibility date and the API path to each request. To have the answers of a fixed date, pass it as the `compatibilityDate` option, which replaces the `apiVersion` option of the REST client.
+- Set `CC_SATELLITE_BASE_URL` to that host where `CC_BASE_URL` was set. The REST client and `generateAccessToken` read only `CC_SATELLITE_BASE_URL`.
+
 ## Client files
 
 `client/manifest.json` lists the files of each API that `content-cloud generate` downloads from `main`: `client` with the client code, `auth` with the code that signs JWTs. The CLI reads it, so a file added, split or renamed here reaches the CLI, and the manifest changes with the files.

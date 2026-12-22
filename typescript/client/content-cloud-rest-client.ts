@@ -362,7 +362,8 @@ export class ContentCloudRestClient {
       if (this.token?.environmentIds?.length) {
         this.options.environmentId = this.token.environmentIds[0];
       } else {
-        const environmentScope = scopes?.find((c: string) => c.startsWith("environment:"));
+        // `environment:*` grants every environment of the space and names none of them.
+        const environmentScope = scopes?.find((c: string) => c.startsWith("environment:") && c !== "environment:*");
         if (environmentScope) {
           this.options.environmentId = environmentScope.substring("environment:".length);
         }

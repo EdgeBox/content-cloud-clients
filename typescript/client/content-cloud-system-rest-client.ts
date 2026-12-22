@@ -568,30 +568,30 @@ function isCalendarDate(value: string): boolean {
 
 /**
  * Throws for options no request could be sent with: no base URL, a base URL with a trailing slash, a query or a
- * fragment, or one that ends in the API or a version, and a compatibility date that is no calendar date as
- * `YYYY-MM-DD`. `environmentVariable` names the variable the base URL is read from when the option is not given.
+ * fragment, or one whose path ends in the API or a version, and a compatibility date that is no calendar date as
+ * `YYYY-MM-DD`. The path is read as `fetch` reads the URL, so spaces around it and tabs or line breaks in it change
+ * nothing. `environmentVariable` names the variable the base URL is read from when the option is not given.
  */
 export function checkClientOptions<Options extends { baseUrl?: unknown; compatibilityDate?: unknown }>(
   options: Options,
   environmentVariable?: string,
 ): asserts options is Options & { baseUrl: string } {
-  if (typeof options.baseUrl !== "string" || !options.baseUrl) {
+  if (typeof options.baseUrl !== "string" || !options.baseUrl.trim()) {
     throw new Error(
       environmentVariable
         ? `baseUrl is required: the host of the space's environment, as the baseUrl option or the environment variable ${environmentVariable}.`
         : "baseUrl is required: the host of the space's environment.",
     );
   }
-  if (/[?#]/.test(options.baseUrl)) {
+  // A relative base URL is read against a placeholder host, so only its path counts.
+  const url = new URL(options.baseUrl, "http://base-url.invalid");
+  if (url.search || url.hash || /[?#]/.test(options.baseUrl)) {
     throw new Error("baseUrl must not carry a query or a fragment.");
   }
-  if (options.baseUrl.endsWith("/")) {
+  if (options.baseUrl.trim().endsWith("/") || (url.pathname !== "/" && url.pathname.endsWith("/"))) {
     throw new Error("baseUrl must not end with a slash.");
   }
-  const segments = options.baseUrl
-    .replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, "")
-    .split("/")
-    .filter(Boolean);
+  const segments = url.pathname.split("/").filter(Boolean);
   const last = segments[segments.length - 1];
   const previous = segments[segments.length - 2];
   const isVersion =
@@ -673,15 +673,16 @@ export class ContentCloudSystemRestClient {
   }
 
   /**
-   * The cache ID is used to identify the cache for the space, the environment and the compatibility date the client's
-   * requests name, as `<space>-<environment>@<date>`.
+   * The cache ID identifies the cache of the space and the environment, as `<space>-<environment>`. With the
+   * compatibilityDate option it also names that date, as `<space>-<environment>@<date>`, so it stays the same when the
+   * client is generated again.
    */
   get cacheId(): string {
     const scope =
       this.options.spaceId && this.options.environmentId
         ? `${this.options.spaceId}-${this.options.environmentId}`
         : (this.options.spaceId ?? this.options.environmentId ?? "default");
-    return `${scope}@${this.compatibilityDate}`;
+    return this.options.compatibilityDate ? `${scope}@${this.options.compatibilityDate}` : scope;
   }
 
   /** The compatibility date every request names: the option, else the date the client was generated with. */

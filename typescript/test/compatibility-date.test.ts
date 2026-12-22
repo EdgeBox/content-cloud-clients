@@ -93,6 +93,18 @@ describe("compatibility date", () => {
     });
   }
 
+  for (const baseUrl of [`${BASE_URL}/latest/rest\n`, ` ${BASE_URL}/latest/rest `, `${BASE_URL}/latest/re\tst`, `${BASE_URL}/lat\nest`]) {
+    it(`refuses the base URL ${JSON.stringify(baseUrl)}, whose path fetch reads as one ending in the API or a version, in every client`, () => {
+      for (const create of [
+        () => new ContentCloudSystemRestClient({ baseUrl }),
+        () => createContentCloudGraphQLClient({ baseUrl }),
+        () => new ContentCloudRestClient({ baseUrl }),
+      ]) {
+        assert.throws(create, /baseUrl must not end in "\/(rest|latest)": the client adds the compatibility date and the API path itself/);
+      }
+    });
+  }
+
   for (const service of ["live", "cdn", "preview", "dev"]) {
     it(`takes a base URL of the path form, which ends in the service ${service}, in every client`, async () => {
       const baseUrl = `${PATH_FORM}/${service}`;
@@ -146,13 +158,21 @@ describe("compatibility date", () => {
     }
   });
 
-  it("names the compatibility date in the cache ID", () => {
-    assert.equal(new ContentCloudSystemRestClient({ baseUrl: BASE_URL, spaceId: "s", environmentId: "e" }).cacheId, `s-e@${SCHEMA_DATE}`);
+  it("keeps the cache ID of the space and the environment when the client is generated again", () => {
+    assert.equal(new ContentCloudSystemRestClient({ baseUrl: BASE_URL, spaceId: "s", environmentId: "e" }).cacheId, "s-e");
+    assert.equal(new ContentCloudSystemRestClient({ baseUrl: BASE_URL, spaceId: "s" }).cacheId, "s");
+    assert.equal(new ContentCloudSystemRestClient({ baseUrl: BASE_URL }).cacheId, "default");
+  });
+
+  it("names the compatibilityDate option in the cache ID", () => {
+    assert.equal(
+      new ContentCloudSystemRestClient({ baseUrl: BASE_URL, spaceId: "s", environmentId: "e", compatibilityDate: "2026-03-04" }).cacheId,
+      "s-e@2026-03-04",
+    );
     assert.equal(
       new ContentCloudSystemRestClient({ baseUrl: BASE_URL, spaceId: "s", compatibilityDate: "2026-03-04" }).cacheId,
       "s@2026-03-04",
     );
-    assert.equal(new ContentCloudSystemRestClient({ baseUrl: BASE_URL }).cacheId, `default@${SCHEMA_DATE}`);
   });
 });
 
@@ -187,6 +207,12 @@ describe("ContentCloudRestClient: the token's scopes", () => {
     const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
     return `${encode({ alg: "none" })}.${encode(payload)}.`;
   }
+
+  it("names no environment for the scope environment:*, which grants every environment of the space", () => {
+    const client = new ContentCloudRestClient({ baseUrl: BASE_URL, accessToken: tokenWith({ scope: "space:abc environment:*" }) });
+    assert.equal(client.spaceId, "abc");
+    assert.equal(client.environmentId, undefined);
+  });
 
   for (const scope of ["space:abc environment:def", ["space:abc", "environment:def"]]) {
     it(`takes the space and the environment from the scope ${JSON.stringify(scope)}`, () => {
