@@ -203,12 +203,13 @@ export type TypedRestRequestOptions<
 interface RestClientOptions {
   /**
    * The host of the space's environment (`https://<space>-<environment>.live.<domain>`), without a version or a
-   * trailing slash. Requests go to `<baseUrl>/<compatibility date>/rest`.
+   * trailing slash. Requests go to `<baseUrl>/<compatibility date>/rest`. Defaults to the environment variable
+   * `CC_SATELLITE_BASE_URL`.
    */
   baseUrl?: string;
   /**
    * The compatibility date every request names, `YYYY-MM-DD`. Defaults to the date the client was generated with
-   * (`CONTENT_CLOUD_COMPATIBILITY_DATE` in content-cloud-compatibility-date.ts).
+   * (`CONTENT_CLOUD_COMPATIBILITY_DATE` in rest-schema.ts).
    */
   compatibilityDate?: string;
   accessToken?: string;
@@ -328,7 +329,7 @@ export class ContentCloudRestClient {
     // if the baseUrl is not provided, we try to set it from the environment variable
     if (!this.options.baseUrl) {
       if (typeof process === "object") {
-        this.options.baseUrl = process.env.CC_SATELLITE_BASE_URL ?? process.env.CC_BASE_URL;
+        this.options.baseUrl = process.env.CC_SATELLITE_BASE_URL;
       }
       if (!this.options.baseUrl) {
         throw Error("baseUrl is required.");

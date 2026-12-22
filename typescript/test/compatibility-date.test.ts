@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { CONTENT_CLOUD_COMPATIBILITY_DATE } from "../client/content-cloud-compatibility-date";
 import { createContentCloudGraphQLClient } from "../client/content-cloud-graphql-client";
 import { ContentCloudSystemRestClient } from "../client/content-cloud-system-rest-client";
 
 const BASE_URL = "https://space-environment.live.cloud.test";
+/** The date both schema stubs declare, as a generated schema file does. */
+const SCHEMA_DATE = "2025-01-01";
 
 function recordingFetch(body: unknown) {
   const urls: string[] = [];
@@ -24,14 +25,11 @@ async function requestedUrls(compatibilityDate?: string) {
 }
 
 describe("compatibility date", () => {
-  it("sends the compatibility date of the client file as the first path segment after the base URL", async () => {
-    assert.deepEqual(await requestedUrls(), [
-      `${BASE_URL}/${CONTENT_CLOUD_COMPATIBILITY_DATE}/rest/entries`,
-      `${BASE_URL}/${CONTENT_CLOUD_COMPATIBILITY_DATE}/graphql`,
-    ]);
+  it("sends the compatibility date of the schema file as the first path segment after the base URL", async () => {
+    assert.deepEqual(await requestedUrls(), [`${BASE_URL}/${SCHEMA_DATE}/rest/entries`, `${BASE_URL}/${SCHEMA_DATE}/graphql`]);
   });
 
-  it("sends the compatibilityDate option in place of the date of the client file", async () => {
+  it("sends the compatibilityDate option in place of the date of the schema file", async () => {
     assert.deepEqual(await requestedUrls("2026-03-04"), [`${BASE_URL}/2026-03-04/rest/entries`, `${BASE_URL}/2026-03-04/graphql`]);
   });
 });

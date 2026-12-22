@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/no-unused-expressions */
-import { CONTENT_CLOUD_COMPATIBILITY_DATE } from "./content-cloud-compatibility-date";
+import { CONTENT_CLOUD_COMPATIBILITY_DATE } from "./rest-schema";
 
 /**
  * Thrown when a REST request answers with a non-2xx status.

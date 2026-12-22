@@ -2,9 +2,9 @@
 
 ## Base URL and compatibility date
 
-The base URL of every client is the host of the space's environment, `https://<space>-<environment>.live.<domain>` (`cdn` or `preview` in place of `live` for those APIs), without a version and without a trailing slash. Each request names the compatibility date as the first path segment after it: the REST clients send `<baseUrl>/<date>/rest/…`, the GraphQL client `<baseUrl>/<date>/graphql`. The server answers as of that date.
+The base URL of every client is the host of the space's environment, `https://<space>-<environment>.live.<domain>` (`cdn` or `preview` in place of `live` for those APIs), without a version and without a trailing slash. The REST client reads it from the environment variable `CC_SATELLITE_BASE_URL` when the `baseUrl` option is not given. Each request names the compatibility date as the first path segment after it: the REST clients send `<baseUrl>/<date>/rest/…`, the GraphQL client `<baseUrl>/<date>/graphql`. The server resolves the date of each request and records it.
 
-The date is `CONTENT_CLOUD_COMPATIBILITY_DATE` in `client/content-cloud-compatibility-date.ts`. `content-cloud generate` writes the date the client is generated on into that file, or the date given with `--compatibility-date`. The `compatibilityDate` option of a client overrides it:
+The date is `CONTENT_CLOUD_COMPATIBILITY_DATE` in the schema file the server generates with the client, `rest-schema.ts` or `graphql-schema.ts`: the date given with `content-cloud generate --compatibility-date`, or else the server's UTC date of generation. The `compatibilityDate` option of a client overrides it:
 
 ```ts
 const client = createContentCloudGraphQLClient({ baseUrl, accessToken, compatibilityDate: "2026-03-04" });
@@ -47,8 +47,6 @@ if (result.errors) {
   // handle the errors; result.data holds what the server could resolve
 }
 ```
-
-> **Changed behaviour.** Earlier versions returned the partial `data` of a 200 response that also had `errors` and wrote the errors to the console. Callers that relied on this now receive a `ContentCloudGraphQLError`; pass `errorPolicy: "all"` to read the partial data together with the errors.
 
 ### REST client
 

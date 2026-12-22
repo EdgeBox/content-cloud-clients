@@ -1,5 +1,10 @@
-import { CONTENT_CLOUD_COMPATIBILITY_DATE } from "./content-cloud-compatibility-date";
-import { CONTENT_USER_DATA_ENTRY_TYPES, ContentTypes, ContentUserDataTypes, INDEPENDENT_ENTRY_TYPES } from "./graphql-schema";
+import {
+  CONTENT_CLOUD_COMPATIBILITY_DATE,
+  CONTENT_USER_DATA_ENTRY_TYPES,
+  ContentTypes,
+  ContentUserDataTypes,
+  INDEPENDENT_ENTRY_TYPES,
+} from "./graphql-schema";
 
 /**
  * CollectionResponse is used to define the response of a collection of entries in the system.
