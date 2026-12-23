@@ -140,9 +140,9 @@ function isCalendarDate(value: string): boolean {
 
 /**
  * Throws for options no request could be sent with, and trims the base URL: a base URL that is missing, has
- * whitespace inside, no `https://` or `http://` scheme, a query, a fragment or a trailing slash, or a path other than
- * none (the host form) or `<subdomain>/<service>` (the path form); and a compatibility date that is no calendar date
- * as `YYYY-MM-DD`.
+ * whitespace inside, no `https://` or `http://` scheme, a host no URL can hold, a user or password, a query, a
+ * fragment or a trailing slash, or a path other than none (the host form) or `<subdomain>/<service>` (the path form);
+ * and a compatibility date that is no calendar date as `YYYY-MM-DD` or is after today's UTC date.
  */
 function checkClientOptions<Options extends { baseUrl?: unknown; compatibilityDate?: unknown }>(
   options: Options,
@@ -158,7 +158,15 @@ function checkClientOptions<Options extends { baseUrl?: unknown; compatibilityDa
   if (!/^https?:\/\/[^/]/i.test(baseUrl)) {
     throw new Error("baseUrl must start with https:// or http:// and a host.");
   }
-  const url = new URL(baseUrl);
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw new Error("baseUrl must be a URL: https:// or http:// and a host.");
+  }
+  if (url.username || url.password) {
+    throw new Error("baseUrl must not carry a user or a password: the client sends the access token.");
+  }
   if (url.search || url.hash || /[?#]/.test(baseUrl)) {
     throw new Error("baseUrl must not carry a query or a fragment.");
   }
@@ -178,6 +186,10 @@ function checkClientOptions<Options extends { baseUrl?: unknown; compatibilityDa
     (typeof options.compatibilityDate !== "string" || !isCalendarDate(options.compatibilityDate))
   ) {
     throw new Error(`compatibilityDate must be a calendar date as YYYY-MM-DD, got ${JSON.stringify(options.compatibilityDate)}.`);
+  }
+  // The server answers a date after its UTC date as of its UTC date, so such a date would name no one set of answers.
+  if (typeof options.compatibilityDate === "string" && options.compatibilityDate > new Date().toISOString().substring(0, 10)) {
+    throw new Error(`compatibilityDate must not be after today's UTC date, got ${JSON.stringify(options.compatibilityDate)}.`);
   }
 }
 

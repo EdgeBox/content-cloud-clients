@@ -38,8 +38,9 @@ describe("compatibility date", () => {
     assert.deepEqual(await requestedUrls("2026-03-04"), [`${BASE_URL}/2026-03-04/rest/entries`, `${BASE_URL}/2026-03-04/graphql`]);
   });
 
-  it("sends a date after today as given, which the server answers as of its own date", async () => {
-    assert.deepEqual(await requestedUrls("2099-01-01"), [`${BASE_URL}/2099-01-01/rest/entries`, `${BASE_URL}/2099-01-01/graphql`]);
+  it("sends today's UTC date as given", async () => {
+    const today = new Date().toISOString().substring(0, 10);
+    assert.deepEqual(await requestedUrls(today), [`${BASE_URL}/${today}/rest/entries`, `${BASE_URL}/${today}/graphql`]);
   });
 
   it("takes the calendar date 2024-02-29", async () => {
@@ -93,6 +94,12 @@ describe("compatibility date", () => {
     assert.equal(new ContentCloudSystemRestClient({ baseUrl: BASE_URL, spaceId: "s", environmentId: "e" }).cacheId, `s-e@${SCHEMA_DATE}`);
     assert.equal(new ContentCloudSystemRestClient({ baseUrl: BASE_URL, spaceId: "s" }).cacheId, `s@${SCHEMA_DATE}`);
     assert.equal(new ContentCloudSystemRestClient({ baseUrl: BASE_URL }).cacheId, `default@${SCHEMA_DATE}`);
+  });
+
+  it("names the environment in the cache ID when the space is empty, as a scope space: gives it", () => {
+    const of = (environmentId: string) => new ContentCloudSystemRestClient({ baseUrl: BASE_URL, spaceId: "", environmentId }).cacheId;
+    assert.equal(of("e1"), `e1@${SCHEMA_DATE}`);
+    assert.notEqual(of("e1"), of("e2"));
   });
 
   it("names the date the requests name in the cache ID, so that answers of two dates share no cache", () => {
@@ -188,6 +195,21 @@ const REFUSED: [{ baseUrl: string; compatibilityDate?: string }, RegExp][] = [
     { baseUrl },
     /baseUrl must be the host of the space's environment, or <host>\/<subdomain>\/<service> .*: the client adds the compatibility date and the API path itself/,
   ]),
+  ...["https://[::1", "https://[::1]:x", "http://exa%mple.test", "https://a%zz"].map((baseUrl): [{ baseUrl: string }, RegExp] => [
+    { baseUrl },
+    /baseUrl must be a URL: https:\/\/ or http:\/\/ and a host/,
+  ]),
+  ...[
+    "https://user:pass@space-environment.live.cloud.test",
+    "https://user@space-environment.live.cloud.test",
+    "https://:pass@host.test/abc123/live",
+  ].map((baseUrl): [{ baseUrl: string }, RegExp] => [{ baseUrl }, /baseUrl must not carry a user or a password/]),
+  ...["2099-01-01", new Date(Date.now() + 2 * 86_400_000).toISOString().substring(0, 10)].map(
+    (compatibilityDate): [{ baseUrl: string; compatibilityDate: string }, RegExp] => [
+      { baseUrl: BASE_URL, compatibilityDate },
+      /compatibilityDate must not be after today's UTC date/,
+    ],
+  ),
   ...["", ".", "..", "../x", "2026-6-1", "latest", "2026-03-04/x", "20260304", "2026-02-30", "2026-13-01", "2025-02-29"].map(
     (compatibilityDate): [{ baseUrl: string; compatibilityDate: string }, RegExp] => [
       { baseUrl: BASE_URL, compatibilityDate },
