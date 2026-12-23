@@ -549,12 +549,7 @@ function convertBase(value: string, fromBase: number, toBase: number): string {
   return result || "0";
 }
 
-/** The last path segment of a base URL that names the API, which the client adds itself after the base URL. */
-const API_SEGMENT = /^(rest|graphql)$/;
-/** A version: a date, or a named version, which counts as one directly after the host or after a service segment. */
-const DATE_SEGMENT = /^\d{4}-\d{2}-\d{2}$/;
-const NAMED_VERSION_SEGMENT = /^(latest|dev)$/;
-/** The services of the path form, `<host>/<subdomain>/<service>`; `dev` is one of them. */
+/** The services of the path form, `<host>/<subdomain>/<service>`. */
 const SERVICE_SEGMENT = /^(live|cdn|preview|dev)$/;
 
 /** Whether the value is a calendar date as `YYYY-MM-DD`: `2026-02-30` is none. */
@@ -567,9 +562,10 @@ function isCalendarDate(value: string): boolean {
 }
 
 /**
- * Throws for options no request could be sent with: no base URL, a base URL with whitespace, a trailing slash, a
- * query or a fragment, or one whose path ends in the API or a version, and a compatibility date that is no calendar
- * date as `YYYY-MM-DD`. `environmentVariable` names the variable the base URL is read from when the option is not given.
+ * Throws for options no request could be sent with, and trims the base URL: a base URL that is missing, has
+ * whitespace inside, no `https://` or `http://` scheme, a query, a fragment or a trailing slash, or a path other than
+ * none (the host form) or `<subdomain>/<service>` (the path form); and a compatibility date that is no calendar date
+ * as `YYYY-MM-DD`.
  */
 export function checkClientOptions<Options extends { baseUrl?: unknown; compatibilityDate?: unknown }>(
   options: Options,
@@ -582,29 +578,29 @@ export function checkClientOptions<Options extends { baseUrl?: unknown; compatib
         : "baseUrl is required: the host of the space's environment.",
     );
   }
-  // Requests are built from the base URL as given, so it must be the URL fetch reads.
-  if (/\s/.test(options.baseUrl)) {
+  // A value read from a file or a variable often ends in a line break; requests are built from the trimmed base URL.
+  const baseUrl = options.baseUrl.trim();
+  if (/\s/.test(baseUrl)) {
     throw new Error("baseUrl must not contain whitespace.");
   }
-  // A relative base URL is read against a placeholder host, so only its path counts.
-  const url = new URL(options.baseUrl, "http://base-url.invalid");
-  if (url.search || url.hash || /[?#]/.test(options.baseUrl)) {
+  if (!/^https?:\/\/[^/]/i.test(baseUrl)) {
+    throw new Error("baseUrl must start with https:// or http:// and a host.");
+  }
+  const url = new URL(baseUrl);
+  if (url.search || url.hash || /[?#]/.test(baseUrl)) {
     throw new Error("baseUrl must not carry a query or a fragment.");
   }
-  if (options.baseUrl.endsWith("/")) {
+  if (baseUrl.endsWith("/")) {
     throw new Error("baseUrl must not end with a slash.");
   }
-  const segments = url.pathname.split("/").filter(Boolean);
-  const last = segments[segments.length - 1];
-  const previous = segments[segments.length - 2];
-  const isVersion =
-    last !== undefined &&
-    (DATE_SEGMENT.test(last) || (NAMED_VERSION_SEGMENT.test(last) && (previous === undefined || SERVICE_SEGMENT.test(previous))));
-  if (last !== undefined && (API_SEGMENT.test(last) || isVersion)) {
+  // The host form has no path; the path form is exactly `<subdomain>/<service>`.
+  const segments = url.pathname === "/" ? [] : url.pathname.substring(1).split("/");
+  if (segments.length !== 0 && !(segments.length === 2 && segments[0] && SERVICE_SEGMENT.test(segments[1]!))) {
     throw new Error(
-      `baseUrl must not end in "/${last}": the client adds the compatibility date and the API path itself, so pass the host of the space's environment.`,
+      `baseUrl must be the host of the space's environment, or <host>/<subdomain>/<service> with the service live, cdn, preview or dev, not one with the path "${url.pathname}": the client adds the compatibility date and the API path itself.`,
     );
   }
+  options.baseUrl = baseUrl;
   if (
     options.compatibilityDate !== undefined &&
     (typeof options.compatibilityDate !== "string" || !isCalendarDate(options.compatibilityDate))
@@ -644,7 +640,7 @@ export class ContentCloudSystemRestClient {
    * Create a new instance of the ContentCloudRestClient.
    *
    * @param {object} options
-   * @param {string} options.baseUrl The host of the space's environment, without a version. Requests go to `<baseUrl>/<compatibility date>/rest`; whitespace, a trailing slash, a query or a fragment, or a base URL ending in `/rest`, `/graphql` or a version, throws.
+   * @param {string} options.baseUrl The host of the space's environment with no path, or `<host>/<subdomain>/<service>` in the path form. Requests go to `<baseUrl>/<compatibility date>/rest`. Whitespace around it is trimmed; any other path, whitespace inside, no `https://` or `http://` scheme, a trailing slash, a query or a fragment throws.
    * @param {string} [options.compatibilityDate] The compatibility date every request names, a calendar date as `YYYY-MM-DD`; anything else throws. Defaults to the date the client was generated with.
    * @param {string} [options.accessToken] The access token to use for authentication. This is optional and will use the public environment permissions if not provided.
    * @param {string} [options.spaceId] The space ID to use for the requests. This is optional and only required when using the cacheId helper.
@@ -676,16 +672,16 @@ export class ContentCloudSystemRestClient {
   }
 
   /**
-   * The cache ID identifies the cache of the space and the environment, as `<space>-<environment>`. With the
-   * compatibilityDate option it also names that date, as `<space>-<environment>@<date>`, so it stays the same when the
-   * client is generated again.
+   * The cache ID identifies the cache of the space and the environment as of the date the requests name, as
+   * `<space>-<environment>@<date>`: answers of two dates never share a cache. The date is the compatibilityDate option,
+   * else the date the client was generated with.
    */
   get cacheId(): string {
     const scope =
       this.options.spaceId && this.options.environmentId
         ? `${this.options.spaceId}-${this.options.environmentId}`
         : (this.options.spaceId ?? this.options.environmentId ?? "default");
-    return this.options.compatibilityDate ? `${scope}@${this.options.compatibilityDate}` : scope;
+    return `${scope}@${this.compatibilityDate}`;
   }
 
   /** The compatibility date every request names: the option, else the date the client was generated with. */

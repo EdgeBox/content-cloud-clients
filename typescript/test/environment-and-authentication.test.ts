@@ -68,9 +68,11 @@ describe("ContentCloudRestClient: the environment variables", () => {
     assert.throws(() => new ContentCloudRestClient(), /baseUrl is required: .*the environment variable CC_SATELLITE_BASE_URL/);
   });
 
-  it("checks a base URL from CC_SATELLITE_BASE_URL as it checks the option", () => {
+  it("checks a base URL from CC_SATELLITE_BASE_URL as it checks the option, and trims it", () => {
     process.env.CC_SATELLITE_BASE_URL = `${BASE_URL}/latest/rest`;
-    assert.throws(() => new ContentCloudRestClient(), /baseUrl must not end in "\/rest"/);
+    assert.throws(() => new ContentCloudRestClient(), /baseUrl must be the host of the space's environment/);
+    process.env.CC_SATELLITE_BASE_URL = `${BASE_URL}\n`;
+    assert.equal(new ContentCloudRestClient().baseUrl, BASE_URL);
   });
 
   it("reads the access token from CC_ACCESS_TOKEN and the space and the environment from its scope", () => {
