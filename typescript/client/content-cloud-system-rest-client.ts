@@ -562,10 +562,29 @@ function isCalendarDate(value: string): boolean {
 }
 
 /**
+ * The service a base URL addresses: the service segment of the path form, else the first label after the subdomain of
+ * the host that names a service (`<subdomain>.live.<domain>`), else the host.
+ */
+function serviceOfBaseUrl(baseUrl: string): string {
+  const url = new URL(baseUrl);
+  const segments = url.pathname === "/" ? [] : url.pathname.substring(1).split("/");
+  if (segments.length === 2) {
+    return segments[1]!;
+  }
+  return (
+    url.hostname
+      .split(".")
+      .slice(1)
+      .find((label) => SERVICE_SEGMENT.test(label)) ?? url.host
+  );
+}
+
+/**
  * Throws for options no request could be sent with, and trims the base URL: a base URL that is missing, has
- * whitespace inside, no `https://` or `http://` scheme, a host no URL can hold, a user or password, a query, a
- * fragment or a trailing slash, or a path other than none (the host form) or `<subdomain>/<service>` (the path form);
- * and a compatibility date that is no calendar date as `YYYY-MM-DD` or is after today's UTC date.
+ * whitespace or a backslash inside, no `https://` or `http://` scheme, a host no URL can hold, a user or password, a
+ * query, a fragment or a trailing slash, or a path other than none (the host form) or `<subdomain>/<service>` (the
+ * path form); and a compatibility date that is no calendar date as `YYYY-MM-DD`. A date after today is sent as given:
+ * the server answers it as of its own UTC date.
  */
 export function checkClientOptions<Options extends { baseUrl?: unknown; compatibilityDate?: unknown }>(
   options: Options,
@@ -582,6 +601,10 @@ export function checkClientOptions<Options extends { baseUrl?: unknown; compatib
   const baseUrl = options.baseUrl.trim();
   if (/\s/.test(baseUrl)) {
     throw new Error("baseUrl must not contain whitespace.");
+  }
+  // A URL parser reads a backslash as a slash, while requests are built from the base URL as given.
+  if (baseUrl.includes("\\")) {
+    throw new Error("baseUrl must not contain a backslash.");
   }
   if (!/^https?:\/\/[^/]/i.test(baseUrl)) {
     throw new Error("baseUrl must start with https:// or http:// and a host.");
@@ -614,10 +637,6 @@ export function checkClientOptions<Options extends { baseUrl?: unknown; compatib
     (typeof options.compatibilityDate !== "string" || !isCalendarDate(options.compatibilityDate))
   ) {
     throw new Error(`compatibilityDate must be a calendar date as YYYY-MM-DD, got ${JSON.stringify(options.compatibilityDate)}.`);
-  }
-  // The server answers a date after its UTC date as of its UTC date, so such a date would name no one set of answers.
-  if (typeof options.compatibilityDate === "string" && options.compatibilityDate > new Date().toISOString().substring(0, 10)) {
-    throw new Error(`compatibilityDate must not be after today's UTC date, got ${JSON.stringify(options.compatibilityDate)}.`);
   }
 }
 
@@ -684,16 +703,17 @@ export class ContentCloudSystemRestClient {
   }
 
   /**
-   * The cache ID identifies the cache of the space and the environment as of the date the requests name, as
-   * `<space>-<environment>@<date>`: answers of two dates never share a cache. The date is the compatibilityDate option,
-   * else the date the client was generated with.
+   * The cache ID identifies the cache of the space and the environment on the service of the base URL as of the date
+   * the requests name, as `<space>-<environment>.<service>@<date>`: answers of two services or two dates never share a
+   * cache. The service is `live`, `cdn`, `preview` or `dev`, from the host or from the path form, else the base URL's
+   * host. The date is the compatibilityDate option, else the date the client was generated with.
    */
   get cacheId(): string {
     const scope =
       this.options.spaceId && this.options.environmentId
         ? `${this.options.spaceId}-${this.options.environmentId}`
         : this.options.spaceId || this.options.environmentId || "default";
-    return `${scope}@${this.compatibilityDate}`;
+    return `${scope}.${serviceOfBaseUrl(this.options.baseUrl)}@${this.compatibilityDate}`;
   }
 
   /** The compatibility date every request names: the option, else the date the client was generated with. */
