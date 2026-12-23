@@ -567,10 +567,9 @@ function isCalendarDate(value: string): boolean {
 }
 
 /**
- * Throws for options no request could be sent with: no base URL, a base URL with a trailing slash, a query or a
- * fragment, or one whose path ends in the API or a version, and a compatibility date that is no calendar date as
- * `YYYY-MM-DD`. The path is read as `fetch` reads the URL, so spaces around it and tabs or line breaks in it change
- * nothing. `environmentVariable` names the variable the base URL is read from when the option is not given.
+ * Throws for options no request could be sent with: no base URL, a base URL with whitespace, a trailing slash, a
+ * query or a fragment, or one whose path ends in the API or a version, and a compatibility date that is no calendar
+ * date as `YYYY-MM-DD`. `environmentVariable` names the variable the base URL is read from when the option is not given.
  */
 export function checkClientOptions<Options extends { baseUrl?: unknown; compatibilityDate?: unknown }>(
   options: Options,
@@ -583,12 +582,16 @@ export function checkClientOptions<Options extends { baseUrl?: unknown; compatib
         : "baseUrl is required: the host of the space's environment.",
     );
   }
+  // Requests are built from the base URL as given, so it must be the URL fetch reads.
+  if (/\s/.test(options.baseUrl)) {
+    throw new Error("baseUrl must not contain whitespace.");
+  }
   // A relative base URL is read against a placeholder host, so only its path counts.
   const url = new URL(options.baseUrl, "http://base-url.invalid");
   if (url.search || url.hash || /[?#]/.test(options.baseUrl)) {
     throw new Error("baseUrl must not carry a query or a fragment.");
   }
-  if (options.baseUrl.trim().endsWith("/") || (url.pathname !== "/" && url.pathname.endsWith("/"))) {
+  if (options.baseUrl.endsWith("/")) {
     throw new Error("baseUrl must not end with a slash.");
   }
   const segments = url.pathname.split("/").filter(Boolean);
@@ -641,7 +644,7 @@ export class ContentCloudSystemRestClient {
    * Create a new instance of the ContentCloudRestClient.
    *
    * @param {object} options
-   * @param {string} options.baseUrl The host of the space's environment, without a version. Requests go to `<baseUrl>/<compatibility date>/rest`; a trailing slash, a query or a fragment, or a base URL ending in `/rest`, `/graphql` or a version, throws.
+   * @param {string} options.baseUrl The host of the space's environment, without a version. Requests go to `<baseUrl>/<compatibility date>/rest`; whitespace, a trailing slash, a query or a fragment, or a base URL ending in `/rest`, `/graphql` or a version, throws.
    * @param {string} [options.compatibilityDate] The compatibility date every request names, a calendar date as `YYYY-MM-DD`; anything else throws. Defaults to the date the client was generated with.
    * @param {string} [options.accessToken] The access token to use for authentication. This is optional and will use the public environment permissions if not provided.
    * @param {string} [options.spaceId] The space ID to use for the requests. This is optional and only required when using the cacheId helper.

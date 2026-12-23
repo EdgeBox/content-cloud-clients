@@ -93,14 +93,23 @@ describe("compatibility date", () => {
     });
   }
 
-  for (const baseUrl of [`${BASE_URL}/latest/rest\n`, ` ${BASE_URL}/latest/rest `, `${BASE_URL}/latest/re\tst`, `${BASE_URL}/lat\nest`]) {
-    it(`refuses the base URL ${JSON.stringify(baseUrl)}, whose path fetch reads as one ending in the API or a version, in every client`, () => {
+  for (const baseUrl of [
+    ` ${BASE_URL}`,
+    `${BASE_URL} `,
+    `${BASE_URL}\n`,
+    `${BASE_URL}/live\t`,
+    `${BASE_URL}/latest/rest\n`,
+    ` ${BASE_URL}/latest/rest `,
+    `${BASE_URL}/latest/re\tst`,
+    `${BASE_URL}/lat\nest`,
+  ]) {
+    it(`refuses the base URL ${JSON.stringify(baseUrl)}, which contains whitespace, in every client`, () => {
       for (const create of [
         () => new ContentCloudSystemRestClient({ baseUrl }),
         () => createContentCloudGraphQLClient({ baseUrl }),
         () => new ContentCloudRestClient({ baseUrl }),
       ]) {
-        assert.throws(create, /baseUrl must not end in "\/(rest|latest)": the client adds the compatibility date and the API path itself/);
+        assert.throws(create, /baseUrl must not contain whitespace/);
       }
     });
   }

@@ -203,8 +203,8 @@ export type TypedRestRequestOptions<
 interface RestClientOptions {
   /**
    * The host of the space's environment (`https://<space>-<environment>.live.<domain>`), without a version. Requests go
-   * to `<baseUrl>/<compatibility date>/rest`; a trailing slash, a query or a fragment, or a base URL ending in `/rest`,
-   * `/graphql` or a version, throws. Defaults to the environment variable `CC_SATELLITE_BASE_URL`.
+   * to `<baseUrl>/<compatibility date>/rest`; whitespace, a trailing slash, a query or a fragment, or a base URL ending
+   * in `/rest`, `/graphql` or a version, throws. Defaults to the environment variable `CC_SATELLITE_BASE_URL`.
    */
   baseUrl?: string;
   /**

@@ -5,7 +5,14 @@ import { ContentCloudPermission, ContentCloudService, generateAccessToken } from
 import { ContentCloudRestClient } from "../client/content-cloud-rest-client";
 
 const BASE_URL = "https://space-environment.live.cloud.test";
-const VARIABLES = ["CC_SATELLITE_BASE_URL", "CC_ACCESS_TOKEN", "CC_CLIENT_SECRET", "CC_SPACE_ID", "CC_ENVIRONMENT_ID"] as const;
+const VARIABLES = [
+  "CC_SATELLITE_BASE_URL",
+  "CC_BASE_URL",
+  "CC_ACCESS_TOKEN",
+  "CC_CLIENT_SECRET",
+  "CC_SPACE_ID",
+  "CC_ENVIRONMENT_ID",
+] as const;
 const SECRET = Buffer.from("a symmetric signing secret of the test").toString("base64");
 const CLIENT_SECRET = `client1:${Buffer.from("https://issuer.test").toString("base64")}:${SECRET}`;
 
@@ -50,6 +57,11 @@ describe("ContentCloudRestClient: the environment variables", () => {
   it("takes the baseUrl option over CC_SATELLITE_BASE_URL", () => {
     process.env.CC_SATELLITE_BASE_URL = "https://other-environment.live.cloud.test";
     assert.equal(new ContentCloudRestClient({ baseUrl: BASE_URL }).baseUrl, BASE_URL);
+  });
+
+  it("reads no base URL from CC_BASE_URL, the variable of the CLI", () => {
+    process.env.CC_BASE_URL = BASE_URL;
+    assert.throws(() => new ContentCloudRestClient(), /baseUrl is required: .*the environment variable CC_SATELLITE_BASE_URL/);
   });
 
   it("names CC_SATELLITE_BASE_URL when neither gives a base URL", () => {
@@ -109,6 +121,11 @@ describe("generateAccessToken", () => {
   it("throws without a client secret, with a client secret of another format, and without a base URL", () => {
     assert.throws(() => generateAccessToken({ ...payload, baseUrl: BASE_URL }), /Missing clientSecret/);
     assert.throws(() => generateAccessToken({ ...payload, baseUrl: BASE_URL }, 60, "no-colons"), /unsupported format/);
+    assert.throws(() => generateAccessToken(payload, 60, CLIENT_SECRET), /baseUrl is missing/);
+  });
+
+  it("reads no base URL from CC_BASE_URL, the variable of the CLI", () => {
+    process.env.CC_BASE_URL = BASE_URL;
     assert.throws(() => generateAccessToken(payload, 60, CLIENT_SECRET), /baseUrl is missing/);
   });
 });

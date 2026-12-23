@@ -44,8 +44,8 @@ export type GraphQLResponseFor<Policy extends GraphQLErrorPolicy, Data> = Policy
 export interface GraphQLClientOptions {
   /**
    * The host of the space's environment (`https://<space>-<environment>.live.<domain>`), without a version. Requests go
-   * to `<baseUrl>/<compatibility date>/graphql`; a trailing slash, a query or a fragment, or a base URL ending in `/rest`,
-   * `/graphql` or a version, throws.
+   * to `<baseUrl>/<compatibility date>/graphql`; whitespace, a trailing slash, a query or a fragment, or a base URL ending
+   * in `/rest`, `/graphql` or a version, throws.
    */
   baseUrl: string;
   /**
@@ -143,10 +143,9 @@ function isCalendarDate(value: string): boolean {
 }
 
 /**
- * Throws for options no request could be sent with: no base URL, a base URL with a trailing slash, a query or a
- * fragment, or one whose path ends in the API or a version, and a compatibility date that is no calendar date as
- * `YYYY-MM-DD`. The path is read as `fetch` reads the URL, so spaces around it and tabs or line breaks in it change
- * nothing.
+ * Throws for options no request could be sent with: no base URL, a base URL with whitespace, a trailing slash, a
+ * query or a fragment, or one whose path ends in the API or a version, and a compatibility date that is no calendar
+ * date as `YYYY-MM-DD`.
  */
 function checkClientOptions<Options extends { baseUrl?: unknown; compatibilityDate?: unknown }>(
   options: Options,
@@ -154,12 +153,16 @@ function checkClientOptions<Options extends { baseUrl?: unknown; compatibilityDa
   if (typeof options.baseUrl !== "string" || !options.baseUrl.trim()) {
     throw new Error("baseUrl is required: the host of the space's environment.");
   }
+  // Requests are built from the base URL as given, so it must be the URL fetch reads.
+  if (/\s/.test(options.baseUrl)) {
+    throw new Error("baseUrl must not contain whitespace.");
+  }
   // A relative base URL is read against a placeholder host, so only its path counts.
   const url = new URL(options.baseUrl, "http://base-url.invalid");
   if (url.search || url.hash || /[?#]/.test(options.baseUrl)) {
     throw new Error("baseUrl must not carry a query or a fragment.");
   }
-  if (options.baseUrl.trim().endsWith("/") || (url.pathname !== "/" && url.pathname.endsWith("/"))) {
+  if (options.baseUrl.endsWith("/")) {
     throw new Error("baseUrl must not end with a slash.");
   }
   const segments = url.pathname.split("/").filter(Boolean);
